@@ -1,7 +1,7 @@
 // Server-only: sales of yarn by weight in KeyCRM (Instagram, phone, the site)
 // that break the shop's rule, reported to their own staff topic in Telegram
 // (lib/telegram-staff.ts, «/remnants_here <code>»). The rule: less than the
-// minimum (100 g, cashmere 50 g) is sold only when it is all there is, and a
+// minimum (100 g) is sold only when it is all there is, and a
 // sale leaves either nothing or at least the minimum behind. The site keeps
 // to it by itself (components/shop/data.ts); in KeyCRM nothing stops a
 // manager, so the abandoned-checkout cron runs this every 15 minutes.

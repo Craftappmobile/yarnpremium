@@ -50,9 +50,8 @@ const MULTI_NAME = /мульти|секційн|принт|омбре|граді
 /** KeyCRM categories that are not sold on the site (compared case-insensitively). */
 const EXCLUDED_CATEGORIES = ["стікери", "палітри", "подарунковий сертифікат", "спиці", "засоби для прання"]
 const SALE_CATEGORY = "акційний товар"
-/** Grams: the minimum is 100 g (50 g for cashmere), then ±50 g. */
+/** Grams: the minimum is 100 g for every yarn, cashmere too (it was 50 g until 10.12.2026), then ±50 g. */
 const GRAM_MIN = 100
-const CASHMERE_GRAM_MIN = 50
 const GRAM_STEP = 50
 /**
  * A spool end under the minimum (someone sold too much of it) is sold whole,
@@ -69,7 +68,7 @@ const DESCRIPTION_MAX = 1000
  */
 export const SPEC_FIELDS = ["Склад", "Складання", "Спиці", "Щільність", "Візерунок"]
 
-/** Cashmere is sold from 50 g: its category says so, or for sale items its name starts with it. */
+/** Cashmere (its spool ends are sold from 39 g): its category says so, or for sale items its name starts with it. */
 function isCashmere(name: string, category: string): boolean {
   const cat = category.toLowerCase()
   if (cat.includes("кашемір")) return true
@@ -131,7 +130,7 @@ function toProduct(offer: any, product: any, fields: Record<string, string>, cat
 /** Minimum and step, from the selling rules in this file. */
 function quantityLimits(name: string, category: string, unit: string): Pick<Product, "minQty" | "step"> {
   if (unit !== "г") return { minQty: 1, step: 1 }
-  return { minQty: isCashmere(name, category) ? CASHMERE_GRAM_MIN : GRAM_MIN, step: GRAM_STEP }
+  return { minQty: GRAM_MIN, step: GRAM_STEP }
 }
 
 export interface SyncReport {
