@@ -16,6 +16,7 @@ import { priceLines } from "@/components/shop/data"
 import { readLines, stockChanges, toOrderItems } from "@/lib/order-lines"
 import {
   effectivePaymentMethod,
+  middleNameError,
   normalizePhone,
   paymentSplit,
   validateOrderFields,
@@ -52,6 +53,7 @@ export async function placeOrder(req: NextRequest, body: OrderRequest | null, pa
   const customer = {
     firstName: text(body.customer?.firstName, 100),
     lastName: text(body.customer?.lastName, 100),
+    ...(text(body.customer?.middleName, 100) ? { middleName: text(body.customer?.middleName, 100) } : {}),
     phone: normalizePhone(text(body.customer?.phone, 40)) ?? "",
     email: text(body.customer?.email, 200),
   }
@@ -97,6 +99,12 @@ export async function placeOrder(req: NextRequest, body: OrderRequest | null, pa
     const orderItems = toOrderItems(lines, products, priced)
     const subtotal = money(orderItems.reduce((sum, i) => sum + i.total, 0))
     const method = effectivePaymentMethod(body.payment, delivery.method, subtotal)
+    // The master-class site has no по-батькові field yet, so only this shop's checkout insists on it.
+    const middleName = partner ? undefined : middleNameError(customer, method)
+    if (middleName) {
+      await r.del(ORDER_KEY(id))
+      return NextResponse.json({ error: "Перевірте дані замовлення", fields: { middleName } }, { status: 400 })
+    }
     const split = paymentSplit(method, subtotal)
     const order: Order = {
       customer,

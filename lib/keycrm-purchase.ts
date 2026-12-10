@@ -63,8 +63,8 @@ export function purchaseEvent(order: any, now = Date.now(), sites = [SITE_SOURCE
   const placed = Date.parse(order.ordered_at ?? order.created_at ?? "")
   const at = Number.isNaN(placed) || placed > now || now - placed > MAX_AGE_MS ? now : placed
 
-  // KeyCRM keeps one full name; the site writes it «Прізвище Ім'я».
-  const [lastName, ...rest] = String(order.buyer?.full_name ?? "").trim().split(/\s+/)
+  // KeyCRM keeps one full name; the site writes it «Прізвище Ім'я» (+ «По-батькові» with cash on delivery).
+  const [lastName, firstName] = String(order.buyer?.full_name ?? "").trim().split(/\s+/)
   const event: ServerEvent = {
     event_name: OUTSIDE_PURCHASE,
     event_id: `crm-${order.id}`,
@@ -72,7 +72,7 @@ export function purchaseEvent(order: any, now = Date.now(), sites = [SITE_SOURCE
     action_source: "chat",
     user_data: userData(
       {},
-      { phone: order.buyer?.phone, email: order.buyer?.email, lastName, firstName: rest.join(" ") || undefined },
+      { phone: order.buyer?.phone, email: order.buyer?.email, lastName, firstName: firstName || undefined },
       order.shipping?.shipping_address_city,
     ),
     custom_data: {

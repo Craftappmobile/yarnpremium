@@ -71,7 +71,8 @@ export interface OrderDelivery {
 export interface Order {
   /** KeyCRM order id, shown to the customer as the order number. */
   number?: number
-  customer: { firstName: string; lastName: string; phone: string; email: string }
+  /** `middleName` (по-батькові): asked for, and required, with cash on delivery (`middleNameError`). */
+  customer: { firstName: string; lastName: string; middleName?: string; phone: string; email: string }
   /**
    * `quantity` is in `unit` (grams for yarn sold by weight); `price` is per unit.
    * `tail`: grams of it at TAIL_DISCOUNT (end of a spool taken whole); `total` is the line price.
@@ -173,11 +174,28 @@ export function normalizePhone(raw: string): string | null {
   return digits.length === 12 && digits.startsWith("380") ? `+${digits}` : null
 }
 
-/** Field errors for the contact and delivery part of an order, keyed like the form fields. */
-export function validateOrderFields(customer: Order["customer"], delivery: OrderDelivery): Record<string, string> {
+/**
+ * A parcel with cash on delivery goes out with the recipient's full name, по-батькові included,
+ * so the shop asks for it whenever the buyer picks «Післяплата з авансом».
+ */
+export function middleNameError(customer: Order["customer"], payment: PaymentMethod): string | undefined {
+  return payment === "cod" && !customer.middleName?.trim() ? "Вкажіть по-батькові — воно потрібне для післяплати" : undefined
+}
+
+/**
+ * Field errors for the contact and delivery part of an order, keyed like the form fields.
+ * `payment`: the method that will actually be used (`effectivePaymentMethod`).
+ */
+export function validateOrderFields(
+  customer: Order["customer"],
+  delivery: OrderDelivery,
+  payment?: PaymentMethod,
+): Record<string, string> {
   const e: Record<string, string> = {}
   if (!customer.firstName.trim()) e.firstName = "Вкажіть імʼя"
   if (!customer.lastName.trim()) e.lastName = "Вкажіть прізвище"
+  const middle = payment && middleNameError(customer, payment)
+  if (middle) e.middleName = middle
   if (!normalizePhone(customer.phone)) e.phone = "Вкажіть номер телефону, наприклад +380 67 123 45 67"
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email.trim())) e.email = "Перевірте email, наприклад name@example.com"
   if (delivery.method !== "pickup") {
