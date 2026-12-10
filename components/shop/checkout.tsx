@@ -45,6 +45,7 @@ export function Checkout() {
 
   const [firstName, setFirstName] = useState("")
   const [lastName, setLastName] = useState("")
+  const [middleName, setMiddleName] = useState("")
   const [phone, setPhone] = useState("")
   const [email, setEmail] = useState("")
   const [newsletter, setNewsletter] = useState(false)
@@ -161,7 +162,14 @@ export function Checkout() {
     )
   }
 
-  const customer = { firstName: firstName.trim(), lastName: lastName.trim(), phone: phone.trim(), email: email.trim() }
+  // По-батькові is asked for only with cash on delivery, and only then sent.
+  const customer = {
+    firstName: firstName.trim(),
+    lastName: lastName.trim(),
+    ...(effectivePayment === "cod" ? { middleName: middleName.trim() } : {}),
+    phone: phone.trim(),
+    email: email.trim(),
+  }
 
   // Takes the customer to the first field that needs fixing.
   const focusFirstError = () =>
@@ -172,7 +180,7 @@ export function Checkout() {
     })
 
   const validate = () => {
-    const e = validateOrderFields(customer, delivery)
+    const e = validateOrderFields(customer, delivery, effectivePayment)
     setErrors(e)
     if (Object.keys(e).length > 0) focusFirstError()
     return Object.keys(e).length === 0
@@ -276,6 +284,20 @@ export function Checkout() {
               <FieldError id="lastName" error={errors.lastName} />
             </div>
           </div>
+
+          {effectivePayment === "cod" && (
+            <div className="mt-4">
+              <label htmlFor="middleName" className="mb-1.5 block text-sm">
+                По-батькові <span className="text-red-600">*</span>
+              </label>
+              <input id="middleName" name="middleName" maxLength={100} value={middleName} onChange={(e) => setMiddleName(e.target.value)} autoComplete="additional-name" {...fieldA11y("middleName")} className={`${inputBase} ${errCls("middleName")}`} />
+              {errors.middleName ? (
+                <FieldError id="middleName" error={errors.middleName} />
+              ) : (
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Потрібне для посилки з післяплатою.</p>
+              )}
+            </div>
+          )}
 
           <div className="mt-4">
             <label htmlFor="phone" className="mb-1.5 block text-sm">
@@ -514,7 +536,7 @@ export function Checkout() {
               {effectivePayment === "cod" && (
                 <p>
                   Передоплату ви сплатите одразу на захищеній сторінці WayForPay, решту — при отриманні у відділенні (плюс
-                  комісія перевізника за накладений платіж).
+                  комісія перевізника за накладений платіж). Для післяплати вкажіть по-батькові в контактних даних.
                 </p>
               )}
               {effectivePayment === "on_pickup" && <p>Оплата готівкою або карткою в магазині під час отримання.</p>}

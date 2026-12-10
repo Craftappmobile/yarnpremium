@@ -69,7 +69,8 @@ export function toKeycrmOrder(
 ) {
   const { customer: c, delivery: d } = order
   const promos = [...new Set(order.items.flatMap((i) => (i.promo ? [i.promo] : [])))]
-  const fullName = `${c.lastName} ${c.firstName}`.trim()
+  // «Прізвище Ім'я По-батькові», as the carriers want it on a parcel.
+  const fullName = [c.lastName, c.firstName, c.middleName].map((p) => p?.trim()).filter(Boolean).join(" ")
   const address = d.address
     ? [d.address.street, d.address.house && `буд. ${d.address.house}`, d.address.flat && `кв. ${d.address.flat}`]
         .filter(Boolean)
