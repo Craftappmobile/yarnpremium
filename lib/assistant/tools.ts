@@ -53,7 +53,7 @@ export const TOOLS: Tool[] = [
   {
     name: "calculate_yarn",
     description:
-      "How many grams of a yarn sold by weight to buy for a pattern, rounded to what the shop sells (minimum 100 g, 50 g for cashmere, then 50 g steps), with the price and whether the stock is enough. Give either pattern_meters, or pattern_grams with pattern_meters_per_100g of the yarn the pattern was written for.",
+      "How many grams of a yarn sold by weight to buy for a pattern, rounded to what the shop sells (minimum 100 g, cashmere too, then 50 g steps), with the price and whether the stock is enough. Give either pattern_meters, or pattern_grams with pattern_meters_per_100g of the yarn the pattern was written for.",
     input_schema: {
       type: "object",
       properties: {

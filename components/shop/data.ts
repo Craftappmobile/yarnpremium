@@ -129,7 +129,7 @@ const byWeight = (p: Pick<Product, "priceUnit">) => p.priceUnit === "г"
 
 /**
  * Quantities that can be bought. Yarn by weight: from the minimum (100 g,
- * cashmere 50 g) in steps (50 g), and a purchase may not leave less than the
+ * cashmere too) in steps (50 g), and a purchase may not leave less than the
  * minimum behind — then only the whole spool can be taken. A spool already
  * under the minimum is sold whole too (lib/catalog.ts lists it from 50 g,
  * cashmere 39 g).

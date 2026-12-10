@@ -1,7 +1,7 @@
 import { SITE_URL } from "@/lib/site"
 
 // Links that put yarn straight into the cart and open checkout (app/buy):
-//   /buy/<sku>                 the product's minimum (100 г, cashmere 50 г)
+//   /buy/<sku>                 the product's minimum (100 г)
 //   /buy/<sku>?q=200           that amount
 //   /buy?i=<sku>:200,<sku>     several products at once (a kit, a manager's reply)
 // The utm_* tags of the link reach the order in KeyCRM, as from an ad.

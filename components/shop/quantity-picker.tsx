@@ -22,7 +22,7 @@ interface QuantityPickerProps {
 
 /**
  * +/− picker that follows the product's limits: yarn by weight starts at its
- * minimum (100 g, cashmere 50 g) and moves in 50 g steps; "Взяти все" takes the
+ * minimum (100 g) and moves in 50 g steps; "Взяти все" takes the
  * whole spool. A purchase can't leave less than the minimum behind: past the
  * last such step it takes the whole spool, with the end of it 10% off. A
  * spool already under the minimum is sold only whole.
