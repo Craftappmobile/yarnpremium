@@ -2,9 +2,10 @@
 // and never sent to the browser. Reads retry on 5xx.
 //
 // Rate limit: KeyCRM's docs (docs.keycrm.app) say 20 requests per minute per
-// key, yet the catalog sync has made ~110 requests in about a minute every 15
-// minutes without a single 429, so what KeyCRM enforces today is higher, or
-// allows bursts. Every call takes a slot in one sliding minute shared by all
+// key, but its answers say 120 (x-ratelimit-limit: 120, December 2026). The
+// key may be shared with other systems of the shop, so the site keeps under
+// it, and background jobs pause when KeyCRM says few requests are left
+// (x-ratelimit-remaining). Every call takes a slot in one sliding minute shared by all
 // function instances (kept in Redis): MAX_PER_MINUTE in all, of which
 // background jobs (keycrmBackground) may use BACKGROUND_PER_MINUTE, so an order
 // or a payment never queues behind a catalog sync. The sync reports KeyCRM's
@@ -16,10 +17,17 @@ import { redis, redisConfigured } from "@/lib/redis"
 
 const KEYCRM_URL = process.env.KEYCRM_API_URL || "https://openapi.keycrm.app/v1"
 const PAGE_LIMIT = 50
-/** Requests per sliding minute for the whole site: the rate the catalog sync has run at without a 429. */
-const MAX_PER_MINUTE = 55
+/**
+ * Requests per sliding minute for the whole site, under KeyCRM's 120. At 44 a
+ * minute for crons the catalog sync (~220 requests) took 250 s of its 300 and
+ * from 16.12.2026 ran out of time every run; at 80 it takes about two minutes.
+ */
+const MAX_PER_MINUTE = 100
 /** Crons leave the rest of the minute to buyers' orders and payments. */
-const BACKGROUND_PER_MINUTE = 44
+const BACKGROUND_PER_MINUTE = 80
+/** Fewer requests than this left in KeyCRM's minute: background jobs wait a little. */
+const LOW_REMAINING = 15
+const LOW_PAUSE_MS = 10_000
 const WINDOW_MS = 60_000
 /** Sorted set: one member per request sent in the last minute, scored by its time (ms). */
 const KEY_SENT = "keycrm:sent"
@@ -128,7 +136,11 @@ async function takeSlot(limit: number): Promise<number> {
   return takeLocalSlot(limit)
 }
 
-async function throttle(limit: number) {
+/** Until when background jobs hold back: KeyCRM said few requests are left in its minute (this instance only). */
+let lowUntil = 0
+
+async function throttle(limit: number, background: boolean) {
+  if (background && Date.now() < lowUntil) await sleep(lowUntil - Date.now())
   for (let wait = await takeSlot(limit); wait > 0; wait = await takeSlot(limit)) await sleep(wait + 50)
 }
 
@@ -187,7 +199,7 @@ async function request<T>(method: string, url: URL, body?: unknown): Promise<T> 
   const path = url.pathname.replace(/^\/v1/, "")
   const usage = backgroundJob.getStore()
   for (let attempt = 1; ; attempt++) {
-    await throttle(usage ? BACKGROUND_PER_MINUTE : MAX_PER_MINUTE)
+    await throttle(usage ? BACKGROUND_PER_MINUTE : MAX_PER_MINUTE, Boolean(usage))
     if (usage) usage.requests++
     const res = await fetch(url, {
       method,
@@ -202,6 +214,9 @@ async function request<T>(method: string, url: URL, body?: unknown): Promise<T> 
     })
     const limits = rateLimitHeaders(res.headers)
     if (usage && limits) usage.headers = limits
+    // Others using the same key, or KeyCRM tightening its limit: crons give way before a 429.
+    const remaining = Number(res.headers.get("x-ratelimit-remaining") ?? NaN)
+    if (remaining < LOW_REMAINING) lowUntil = Date.now() + LOW_PAUSE_MS
     if (res.status === 429) {
       if (usage) usage.rateLimited++
       console.warn(`[keycrm] ${method} ${path}: HTTP 429 (attempt ${attempt})`, JSON.stringify(limits ?? {}))

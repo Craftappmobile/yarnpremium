@@ -74,7 +74,8 @@ export async function tg<T = any>(method: string, params: Record<string, unknown
     } | null
     if (body?.ok) return body.result as T
     const retryAfter = body?.parameters?.retry_after
-    if (retryAfter && retryAfter <= 30 && attempt === 0) {
+    // Telegram asks for up to ~40 s after a burst of answers in one chat (the photo channel's catch-up).
+    if (retryAfter && retryAfter <= 60 && attempt === 0) {
       await new Promise((r) => setTimeout(r, retryAfter * 1000))
       continue
     }
