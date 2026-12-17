@@ -3,7 +3,8 @@
 // each master-class order left unpaid on yarnmk.com.ua (lib/mk-unpaid.ts), in
 // the topic («гілка») chosen for it, so a manager sees it at once. Sales in
 // KeyCRM that break the rule for yarn by weight (lib/remnant-alerts.ts) go to
-// a topic of their own.
+// a topic of their own, and so does a catalog sync stuck for over an hour
+// (checkCatalogSync).
 //
 // The messages carry buyers' names and phones, so they go only to the chat
 // and topic where someone wrote «/abandoned_here <code>» (or «/remnants_here
@@ -207,5 +208,52 @@ export async function notifyRemnants(n: RemnantNotice): Promise<boolean> {
   } catch (e) {
     console.error("[remnants] Telegram notice failed:", (e as Error).message)
     return false
+  }
+}
+
+/** No finished catalog sync for this long (it runs every 30 minutes): the staff group hears of it. */
+const SYNC_STALE_MS = 75 * 60_000
+/** Set while the staff group has been told the sync is stuck; cleared, with a note, once it runs again. */
+const KEY_SYNC_ALERT = "tg:staff:sync_alert"
+
+/**
+ * Run by the Telegram cron (:12 and :42): when the catalog sync hasn't
+ * finished for over an hour (it times out, or KeyCRM refuses it), tells the
+ * staff group once, in the remnants topic or else the abandoned one; and once
+ * more when it runs again. A timed-out sync can't say so itself: Vercel stops
+ * it before any catch. Returns what it did; never throws.
+ */
+export async function checkCatalogSync(finishedAt: string | undefined): Promise<"stale" | "alerted" | "recovered" | "ok"> {
+  try {
+    const r = await redis()
+    const last = finishedAt ? Date.parse(finishedAt) : 0
+    const stale = Date.now() - last > SYNC_STALE_MS
+    const alerted = await r.get(KEY_SYNC_ALERT)
+    if (stale === Boolean(alerted)) return stale ? "stale" : "ok"
+    const chat = (await readStaffChat("remnants")) ?? (await readStaffChat("abandoned"))
+    if (!chat || !telegramConfigured()) return stale ? "stale" : "ok"
+    const at = (ms: number) =>
+      new Date(ms).toLocaleString("uk-UA", { timeZone: "Europe/Kyiv", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })
+    const text = stale
+      ? [
+          "⚠️ <b>Каталог сайту не оновлюється з KeyCRM</b>",
+          last ? `Остання вдала синхронізація: ${at(last)}.` : "Вдалої синхронізації ще не було.",
+          "",
+          "Поки це так, на сайті старі залишки й ціни, а фото з каналу не доходять до нових бобін (вони чекають і підуть самі).",
+          "Перевірте логи /api/cron/catalog-sync у Vercel.",
+        ].join("\n")
+      : `✅ Каталог сайту знову оновлюється з KeyCRM (${at(last)}). Фото, що чекали, розійдуться з найближчими запусками.`
+    await tg("sendMessage", {
+      chat_id: chat.chatId,
+      ...(chat.threadId ? { message_thread_id: chat.threadId } : {}),
+      text,
+      parse_mode: "HTML",
+    })
+    if (stale) await r.set(KEY_SYNC_ALERT, String(Date.now()))
+    else await r.del(KEY_SYNC_ALERT)
+    return stale ? "alerted" : "recovered"
+  } catch (e) {
+    console.error("[catalog-sync] staff notice failed:", (e as Error).message)
+    return "stale"
   }
 }
