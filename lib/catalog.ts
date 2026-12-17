@@ -221,7 +221,12 @@ export async function syncCatalog({ minIntervalMs = 0 } = {}): Promise<SyncRepor
     } = await keycrmBackground(() =>
       Promise.all([
         keycrmGetAll("/products/categories"),
-        keycrmGetAll("/offers", { include: "product", "filter[is_archived]": "false" }),
+        keycrmGetAll("/offers", { include: "product", "filter[is_archived]": "false" }).then(async (offers) => {
+          // Saved at once: should the sync run out of time on what follows, the photo
+          // channel (lib/telegram-photos.ts) still finds spools KeyCRM got since the last one.
+          await saveSkuProducts(r, skuProducts(offers, new Map()))
+          return offers
+        }),
         keycrmGetAll("/products", { include: "custom_fields", "filter[is_archived]": "false" }),
         keycrmGetPages("/offers/stocks", {}, 1),
       ]),
@@ -230,17 +235,7 @@ export async function syncCatalog({ minIntervalMs = 0 } = {}): Promise<SyncRepor
     const categoryName = new Map<number, string>(categories.map((c: any) => [c.id, String(c.name ?? "").trim()]))
     const productById = new Map<number, any>(products.map((p: any) => [p.id, p]))
 
-    // Which KeyCRM product each SKU belongs to, and whether that product has other
-    // offers (colours): photos sent through Telegram go to the product then, or to the offer.
-    const activeOffers = offers.filter((o: any) => !o.is_archived && !(productById.get(o.product_id) ?? o.product)?.is_archived)
-    const offersOf = new Map<number, number>()
-    for (const o of activeOffers) offersOf.set(o.product_id, (offersOf.get(o.product_id) ?? 0) + 1)
-    const skuProduct: Record<string, string> = {}
-    for (const o of activeOffers) {
-      const sku = String(o.sku ?? "").trim()
-      if (sku && !skuProduct[sku])
-        skuProduct[sku] = JSON.stringify({ offerId: o.id, productId: o.product_id, offers: offersOf.get(o.product_id) })
-    }
+    const skuProduct = skuProducts(offers, productById)
 
     const skipped = { noSku: [] as string[], excludedCategory: 0, archived: 0, noProduct: 0 }
     const catalog: Product[] = []
@@ -376,6 +371,30 @@ export async function syncCatalog({ minIntervalMs = 0 } = {}): Promise<SyncRepor
   } finally {
     if ((await r.get(KEY_LOCK)) === token) await r.del(KEY_LOCK)
   }
+}
+
+/**
+ * Which KeyCRM product each SKU belongs to, and whether that product has other
+ * offers (colours): photos sent through Telegram go to the product then, or to
+ * the offer. `productById` may be empty: the offers' own `product` is used.
+ */
+function skuProducts(offers: any[], productById: Map<number, any>): Record<string, string> {
+  const activeOffers = offers.filter((o: any) => !o.is_archived && !(productById.get(o.product_id) ?? o.product)?.is_archived)
+  const offersOf = new Map<number, number>()
+  for (const o of activeOffers) offersOf.set(o.product_id, (offersOf.get(o.product_id) ?? 0) + 1)
+  const skuProduct: Record<string, string> = {}
+  for (const o of activeOffers) {
+    const sku = String(o.sku ?? "").trim()
+    if (sku && !skuProduct[sku])
+      skuProduct[sku] = JSON.stringify({ offerId: o.id, productId: o.product_id, offers: offersOf.get(o.product_id) })
+  }
+  return skuProduct
+}
+
+async function saveSkuProducts(r: Awaited<ReturnType<typeof redis>>, skuProduct: Record<string, string>) {
+  // An empty answer from KeyCRM never wipes the spools the photo channel knows.
+  if (Object.keys(skuProduct).length === 0) return
+  await r.multi().del(KEY_SKU_PRODUCT).hSet(KEY_SKU_PRODUCT, skuProduct).exec()
 }
 
 /**

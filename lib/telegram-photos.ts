@@ -87,6 +87,12 @@ const COLOR_DAYS = 90
 const SETTLE_MS = 6000
 /** Of the cron run (app/api/cron/telegram): no more spools are started after this. */
 const BUDGET_MS = 120_000
+/**
+ * Between the bot's answers in the channel when it catches up (applyColorPhotos):
+ * Telegram lets a bot post about 20 messages a minute in one chat, and after a
+ * burst it stops answering for ~40 s (429), losing answers.
+ */
+const ANSWER_GAP_MS = 3000
 /** KeyCRM's limit for one file. */
 const MAX_FILE_BYTES = 10 * 1024 * 1024
 
@@ -612,6 +618,7 @@ export async function applyColorPhotos(deadline = Date.now() + BUDGET_MS): Promi
     if (c && !c.applied.includes(t.sku)) byAlbum.set(c, [...(byAlbum.get(c) ?? []), t])
   }
   let given = 0
+  let answeredAt = 0
   for (const [c, mine] of byAlbum) {
     if (Date.now() > deadline) break
     try {
@@ -619,7 +626,12 @@ export async function applyColorPhotos(deadline = Date.now() + BUDGET_MS): Promi
       const { result } = await keycrmBackground(() => apply(c, mine))
       if (result.skus.length === 0) continue
       given += result.skus.length
+      // Kept before answering: should the run end while it waits to answer, the spools aren't given the album again.
+      await r.hSet(KEY_COLORS, c.group, JSON.stringify(c))
       const entry = report(c, result, c.urls.length)
+      const wait = answeredAt + ANSWER_GAP_MS - Date.now()
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+      answeredAt = Date.now()
       if (!hadAny) {
         // It was waiting: its ⏳ answer becomes ✅.
         c.replyId = await answer(c.chatId, c.messageId, entry, c.replyId, buttons(c, result))
