@@ -11,6 +11,31 @@ export interface PartnerOrder {
   site: string
   ref: string
   returnUrl: string
+  /** The site's gift (PARTNER_GIFT): the yarn costs nothing, the buyer pays only the carrier. */
+  gift?: boolean
+}
+
+/**
+ * Gift for buying the «Рік спокою» package on the master-class site: 250 g of
+ * half-wool, any colour, free. That site decides who gets it and gives it once;
+ * here only what may be given away is checked (`giftError`).
+ */
+export const PARTNER_GIFT = { grams: 250, yarn: /напіввовн/i, name: "Подарунок до «Року спокою»" }
+
+/** What a cut must leave on the spool, so that the rest can still be sold (GRAM_MIN in lib/catalog.ts). */
+const GIFT_LEFTOVER_MIN = 100
+
+/** Why this can't be the gift: "bad" when it isn't one line of 250 g of half-wool, "stock" when the spool is too small. */
+export function giftError(
+  lines: { sku: string; quantity: number }[],
+  products: Map<string, { name: string; category: string; priceUnit: string; stock: number }>,
+): "bad" | "stock" | null {
+  const [line] = lines
+  if (lines.length !== 1 || line.quantity !== PARTNER_GIFT.grams) return "bad"
+  const p = products.get(line.sku)
+  if (!p) return "stock"
+  if (p.priceUnit !== "г" || !(PARTNER_GIFT.yarn.test(p.category) || PARTNER_GIFT.yarn.test(p.name))) return "bad"
+  return p.stock === PARTNER_GIFT.grams || p.stock >= PARTNER_GIFT.grams + GIFT_LEFTOVER_MIN ? null : "stock"
 }
 
 /** The master-class site's server signs its calls with the shared MK_PARTNER_SECRET. */

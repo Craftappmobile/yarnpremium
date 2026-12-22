@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse, after } from "next/server"
-import type { PartnerOrder } from "@/lib/partner"
+import { PARTNER_GIFT, type PartnerOrder, giftError } from "@/lib/partner"
 import { revalidatePath } from "next/cache"
 import { readProducts, reserveStock } from "@/lib/catalog"
 import { type AssistantUse, createKeycrmOrder, isTestOrderEnvironment } from "@/lib/keycrm-order"
@@ -88,7 +88,18 @@ export async function placeOrder(req: NextRequest, body: OrderRequest | null, pa
 
   try {
     const products = new Map((await readProducts(lines.map((l) => l.sku))).map((p) => [p.sku, p]))
-    const changes = stockChanges(lines, products)
+    const gift = partner?.gift === true
+    const giftProblem = gift ? giftError(lines, products) : null
+    if (giftProblem === "bad") {
+      await r.del(ORDER_KEY(id))
+      return NextResponse.json({ error: `Подарунок — це ${PARTNER_GIFT.grams} г напіввовни. Оберіть колір ще раз.` }, { status: 400 })
+    }
+    // A gift is cut from the spool by its own rule: a sale that sells whole spools only doesn't stop it.
+    const changes = gift
+      ? giftProblem
+        ? [{ sku: lines[0].sku, name: products.get(lines[0].sku)?.name ?? lines[0].sku, available: 0, unit: "г" }]
+        : []
+      : stockChanges(lines, products)
     if (changes.length) {
       await r.del(ORDER_KEY(id))
       return NextResponse.json({ error: "Поки ви оформлювали, змінилася наявність.", changes }, { status: 409 })
@@ -96,7 +107,23 @@ export async function placeOrder(req: NextRequest, body: OrderRequest | null, pa
 
     // Promotions worked out here as in the cart.
     const priced = priceLines(lines.map((l) => ({ product: products.get(l.sku)!, quantity: l.quantity })))
-    const orderItems = toOrderItems(lines, products, priced)
+    const orderItems = gift
+      ? lines.map((l) => {
+          const p = products.get(l.sku)!
+          return {
+            id: p.id,
+            sku: p.sku,
+            name: p.name,
+            price: 0,
+            quantity: l.quantity,
+            unit: p.priceUnit,
+            total: 0,
+            oldPrice: p.price,
+            promo: PARTNER_GIFT.name,
+            ...(p.image ? { image: p.image } : {}),
+          }
+        })
+      : toOrderItems(lines, products, priced)
     const subtotal = money(orderItems.reduce((sum, i) => sum + i.total, 0))
     const method = effectivePaymentMethod(body.payment, delivery.method, subtotal)
     // The master-class site has no по-батькові field yet, so only this shop's checkout insists on it.
@@ -139,8 +166,11 @@ export async function placeOrder(req: NextRequest, body: OrderRequest | null, pa
     // No «abandoned checkout» lead for a buyer who ordered.
     await markOrdered(id, customer.phone).catch((e) => console.error("[orders] draft cleanup failed:", e.message))
     // Meta's Purchase (and AddPaymentInfo) from the server, once the buyer has their answer.
-    const ctx = buyerContext(req)
-    after(() => sendOrderPlaced(order, ctx))
+    // A gift isn't a purchase: Meta and the shop's sales figures don't count it.
+    if (!gift) {
+      const ctx = buyerContext(req)
+      after(() => sendOrderPlaced(order, ctx))
+    }
     if (order.newsletter && !isTestOrderEnvironment()) {
       after(() =>
         subscribe(order.customer).catch((e) => console.error("[orders] newsletter failed:", (e as Error).message)),
@@ -149,7 +179,7 @@ export async function placeOrder(req: NextRequest, body: OrderRequest | null, pa
 
     // Test orders don't reserve anything in KeyCRM, so they leave the site's stock alone too.
     if (!isTestOrderEnvironment()) {
-      await countStats({
+      if (!gift) await countStats({
         orders: 1,
         revenue: order.total,
         orders_assisted: assistant ? 1 : 0,
@@ -163,7 +193,7 @@ export async function placeOrder(req: NextRequest, body: OrderRequest | null, pa
         orders_video_sample_completed: body.video?.sampleCompleted ? 1 : 0,
         revenue_video_sample_completed: body.video?.sampleCompleted ? order.total : 0,
       })
-      await countTelegramOrder(utm, order.total)
+      if (!gift) await countTelegramOrder(utm, order.total)
       if (assistant) {
         await recordAssistedOrder({
           at: order.createdAt,
