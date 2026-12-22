@@ -5,6 +5,7 @@ import { keycrmGet, keycrmGetAll, keycrmSend } from "@/lib/keycrm"
 import { SEND_MARK, sendUrl } from "@/lib/order-message"
 import { redis } from "@/lib/redis"
 import { TAIL_DISCOUNT } from "@/components/shop/data"
+import { PARTNER_GIFT } from "@/lib/partner"
 import { PAYMENT_LABELS, PICKUP_POINT, describeDelivery, ukrposhtaPostcode, type Order } from "@/lib/order"
 
 /** KeyCRM order source «yarnpremium» (yarnpremium.com.ua). */
@@ -90,11 +91,13 @@ export function toKeycrmOrder(
       (upPostcode
         ? `Укрпошта: індекс ${upPostcode}`
         : `Укрпошта: індекс не вказано — уточнити в покупця (вказано: «${d.point?.name ?? ""}»)`),
-    `Оплата: ${PAYMENT_LABELS[order.payment.method]}` +
-      (order.payment.onReceipt > 0 ? ` — зараз ${order.payment.now} ₴, при отриманні ${order.payment.onReceipt} ₴` : ""),
+    order.partner?.gift
+      ? `ПОДАРУНОК: ${PARTNER_GIFT.name}, ${PARTNER_GIFT.grams} г напіввовни. За пряжу грошей не брати, доставку платить одержувач.`
+      : `Оплата: ${PAYMENT_LABELS[order.payment.method]}` +
+        (order.payment.onReceipt > 0 ? ` — зараз ${order.payment.now} ₴, при отриманні ${order.payment.onReceipt} ₴` : ""),
     `Номер на сайті: ${siteOrderId}`,
     order.newsletter && "Погодилась отримувати нові кольори на пошту",
-    promos.length > 0 && `Акція: ${promos.join(", ")} — ціни в замовленні вже зі знижкою`,
+    promos.length > 0 && !order.partner?.gift && `Акція: ${promos.join(", ")} — ціни в замовленні вже зі знижкою`,
     assistant &&
       `Консультант (ШІ): ${assistant.messages} повід. до замовлення` +
         (assistant.skus.length ? `; з його карток додано: ${assistant.skus.join(", ")}` : ""),
@@ -145,7 +148,8 @@ export function toKeycrmOrder(
       recipient_full_name: fullName,
       recipient_phone: c.phone,
     },
-    payments: payments(order),
+    // Nothing to pay for a gift.
+    payments: order.partner?.gift ? undefined : payments(order),
     marketing: Object.keys(utm).length ? utm : undefined,
   }
 }
