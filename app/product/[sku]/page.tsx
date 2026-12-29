@@ -3,12 +3,13 @@ import type { Metadata } from "next"
 import { readCatalog, readProducts } from "@/lib/catalog"
 import { catalogImageUrl } from "@/lib/catalog-image"
 import { openGraph } from "@/lib/og"
+import { productMetaDescription } from "@/lib/meta-description"
 import { SITE_URL } from "@/lib/site"
 import { similarProducts } from "@/lib/similar-products"
 import { readProductVideos } from "@/lib/product-videos"
 import { reviewsForProduct } from "@/lib/reviews"
 import { fallbackSearch, matchOldProduct, rankOldProduct } from "@/lib/old-urls"
-import { formatPrice, type Product } from "@/components/shop/data"
+import type { Product } from "@/components/shop/data"
 import { ProductDetail } from "@/components/shop/product-detail"
 import { ProductReviews } from "@/components/shop/reviews"
 
@@ -28,17 +29,13 @@ async function findProduct(sku: string) {
   return product
 }
 
-function productDescription(product: Product): string {
-  if (product.description) return product.description.slice(0, 300)
-  const parts = [product.category, product.color, product.length ? `${product.length} м` : "", product.brand]
-  return `${parts.filter(Boolean).join(", ")}. ${formatPrice(product.price)} за ${product.priceUnit}.`
-}
 
 export async function generateMetadata({ params }: { params: Promise<{ sku: string }> }): Promise<Metadata> {
   const product = await findProduct((await params).sku)
   if (!product) return { title: "Товар не знайдено" }
   const url = productPath(product.sku)
-  const description = productDescription(product)
+  // Built from the product's own data: the bare KeyCRM description is mostly just «100% меринос».
+  const description = productMetaDescription(product)
   return {
     title: product.name,
     description,
@@ -69,7 +66,8 @@ function productJsonLd(product: Product) {
     sku: product.sku,
     url,
     image: photos.map(catalogImageUrl),
-    description: productDescription(product),
+    // Facts only, without the meta description's offer to write to the managers.
+    description: product.description || productMetaDescription(product),
     category: product.category || undefined,
     color: product.color || undefined,
     brand: product.brand ? { "@type": "Brand", name: product.brand } : undefined,
