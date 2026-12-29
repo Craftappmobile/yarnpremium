@@ -10,6 +10,7 @@ import { MotionProvider } from "@/components/shop/motion-provider"
 import { Assistant } from "@/components/shop/assistant"
 import { BRAND, HOME_TITLE, SITE_INDEXABLE, SITE_URL } from "@/lib/site"
 import { openGraph } from "@/lib/og"
+import { HOME_DESCRIPTION } from "@/lib/meta-description"
 
 // Inter, Latin and Cyrillic only (Google's subsets of the variable font, OFL).
 // Each face is limited to its own characters, so anything else — the «₴» sign
@@ -38,8 +39,7 @@ const interCyrillic = localFont({
 })
 const fontFamily = `${interLatin.style.fontFamily}, ${interCyrillic.style.fontFamily}, system-ui, sans-serif`
 
-const DESCRIPTION =
-  "Італійська пряжа преміум якості для вʼязання: меринос, кашемір, шовк, альпака. Продаж на вагу від 100 г, доставка Новою Поштою та Укрпоштою."
+const DESCRIPTION = HOME_DESCRIPTION
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

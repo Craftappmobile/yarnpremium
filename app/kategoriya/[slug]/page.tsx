@@ -2,14 +2,13 @@ import type { Metadata } from "next"
 import { permanentRedirect, redirect } from "next/navigation"
 import MinimalShop from "@/components/shop/minimal-shop"
 import { packCatalog } from "@/components/shop/catalog-pack"
-import { FIRST_SCREEN, type CatalogSummary } from "@/components/shop/catalog-summary"
-import { formatPriceShort } from "@/components/shop/data"
+import { FIRST_SCREEN } from "@/components/shop/catalog-summary"
 import { catalogPageData } from "@/lib/catalog-page"
 import { RENAMED_CATEGORIES } from "@/lib/categories"
 import { categoryBySlug, categoryPath, categorySlug, categoryTitle } from "@/lib/category-url"
 import { similarCategories } from "@/lib/similar-categories"
-import { pluralUk } from "@/lib/utils"
 import { openGraph } from "@/lib/og"
+import { categoryMetaDescription } from "@/lib/meta-description"
 
 // A category's own page: the catalog opened on it, rendered on the first
 // visit and refreshed like the home page. A category with nothing left says
@@ -31,28 +30,14 @@ async function load(slug: string) {
   return { products, summary, category, soldOut, movedTo }
 }
 
-/** «100% меринос. 42 товари в наявності, від 135 ₴ за 100 г. Доставка по Україні.» */
-function describe(category: string, summary: CatalogSummary): string {
-  const group = summary.groups?.find((g) => g.category === category)
-  if (!group) return `${category} в магазині пряжі SINCERITA.`
-  const parts = [
-    group.composition,
-    `${group.count} ${pluralUk(group.count, ["товар", "товари", "товарів"])} в наявності${
-      group.from ? `, від ${formatPriceShort(group.from.price)} за ${group.from.per}` : ""
-    }`,
-    "Доставка по Україні",
-  ]
-  return `${parts.filter(Boolean).join(". ")}.`
-}
-
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
-  const { category, soldOut, summary } = await load((await params).slug)
+  const { category, soldOut, summary, products } = await load((await params).slug)
   const name = category ?? soldOut
   if (!name) return {}
   const url = categoryPath(name)
   const title = category ? categoryTitle(category) : `${name}: розпродано`
   const description = category
-    ? describe(category, summary)
+    ? categoryMetaDescription(category, products, summary.groups?.find((g) => g.category === category))
     : `${name}: ця партія розпродана. Нові партії показуємо в Telegram-каналі SINCERITA.`
   return {
     title,

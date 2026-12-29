@@ -4,7 +4,7 @@ import { openGraph } from "@/lib/og"
 
 export const metadata = {
   title: "Журнал",
-  description: "Поради з вʼязання, гайди по пряжі та історії майстрів.",
+  description: "Журнал магазину пряжі SINCERITA: поради з вʼязання, гайди по пряжі та історії майстрів.",
   alternates: { canonical: "/blog" },
   openGraph: openGraph({ url: "/blog" }),
 }
