@@ -13,9 +13,12 @@ const nextConfig = {
   // cached for a month — KeyCRM gives every upload a new file name).
   images: {
     // The second is where KeyCRM's API says files uploaded through it live (lib/telegram-photos.ts).
+    // The third is KeyCRM's newer storage: by December 2026 every product photo
+    // came from there, and without it the shop showed the full-size JPEGs.
     remotePatterns: [
       { protocol: "https", hostname: "sincerita.api.keycrm.app", pathname: "/file-storage/**" },
       { protocol: "https", hostname: "openapi.keycrm.app", pathname: "/storage/**" },
+      { protocol: "https", hostname: "keycrm.s3.de.io.cloud.ovh.net", pathname: "/storage/sincerita/**" },
     ],
     formats: ["image/webp"],
     deviceSizes: [640, 828, 1080, 1200],
