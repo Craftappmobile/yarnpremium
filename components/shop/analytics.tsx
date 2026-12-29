@@ -63,7 +63,29 @@ function boot() {
   fbq("track", "PageView")
 }
 
-/** Loads both tags on the live domain and reports page changes to the pixel (GA4 follows them by itself). */
+/** Events that show a person is on the page: the tags load at the first of them. */
+const INTERACTIONS = ["pointerdown", "keydown", "scroll", "touchstart"] as const
+/** Nobody touched the page: the tags load anyway this long after it has loaded. */
+const IDLE_LOAD_MS = 8000
+/** Sent by loadNow(): an event that must not wait (an order) arrived. */
+const LOAD_NOW = "sincerita:analytics-load"
+let loadWanted = false
+
+/** Loads the tags at once, e.g. on the order's page, which a buyer may close without touching it. */
+function loadNow() {
+  loadWanted = true
+  window.dispatchEvent(new Event(LOAD_NOW))
+}
+
+/**
+ * Loads both tags on the live domain and reports page changes to the pixel (GA4 follows them by itself).
+ *
+ * The two scripts take ~0.8 s of a phone's main thread (Lighthouse, Dec 2026), which
+ * made the page slow to answer its first taps and cost the most in its score. So
+ * they wait for the first touch, scroll or key, or 8 s after the page has loaded.
+ * Events are queued by boot() meanwhile; only a visit that leaves before either
+ * happens is not counted. An order loads them at once (loadNow).
+ */
 export function Analytics() {
   const [on, setOn] = useState(false)
   const pathname = usePathname()
@@ -72,7 +94,30 @@ export function Analytics() {
   useEffect(() => {
     if (!enabled()) return
     boot()
-    setOn(true)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const start = () => {
+      stop()
+      setOn(true)
+    }
+    const startLater = () => {
+      timer = setTimeout(start, IDLE_LOAD_MS)
+    }
+    function stop() {
+      for (const e of INTERACTIONS) window.removeEventListener(e, start)
+      window.removeEventListener(LOAD_NOW, start)
+      window.removeEventListener("load", startLater)
+      clearTimeout(timer)
+    }
+    // The ad landing page: its one button leaves for Telegram, and its Lead is what the ads learn from.
+    if (loadWanted || window.location.pathname.startsWith("/tg")) {
+      setOn(true)
+      return
+    }
+    for (const e of INTERACTIONS) window.addEventListener(e, start, { once: true, passive: true })
+    window.addEventListener(LOAD_NOW, start, { once: true })
+    if (document.readyState === "complete") startLater()
+    else window.addEventListener("load", startLater, { once: true })
+    return stop
   }, [])
 
   useEffect(() => {
@@ -87,7 +132,7 @@ export function Analytics() {
   if (!on) return null
   return (
     <>
-      {/* After the page has loaded: they're big and nothing waits for them, events are queued meanwhile. */}
+      {/* When the browser is idle: they're big and nothing waits for them, events are queued meanwhile. */}
       <Script src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`} strategy="lazyOnload" />
       <Script src="https://connect.facebook.net/en_US/fbevents.js" strategy="lazyOnload" />
     </>
@@ -230,6 +275,7 @@ export function trackPurchase(order: Order, fallbackId: string, assisted = false
     metaEventId: `order-${id}`,
     params: { assistant_used: assisted ? "yes" : "no" },
   })
+  if (enabled()) loadNow()
 }
 
 /** First message of a conversation with the shopping assistant: Meta's Contact (the server sends it too). */
