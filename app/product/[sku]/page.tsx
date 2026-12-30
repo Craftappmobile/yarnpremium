@@ -25,7 +25,8 @@ export function generateStaticParams() {
 const productPath = (sku: string) => `/product/${encodeURIComponent(sku)}`
 
 async function findProduct(sku: string) {
-  const [product] = await readProducts([decodeURIComponent(sku)]).catch(() => [])
+  // No catch: a Redis failure must be an error page that is tried again, not a "not found" cached for an hour.
+  const [product] = await readProducts([decodeURIComponent(sku)])
   return product
 }
 

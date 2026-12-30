@@ -13,8 +13,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const posts = getAllPosts().filter((post) => !post.draft)
   return [
     { url: `${SITE_URL}/`, changeFrequency: "hourly", priority: 1 },
-    ...[...new Set(products.map((p) => p.category).filter(Boolean))].map((category) => ({
-      url: `${SITE_URL}${categoryPath(category)}`,
+    // By address: two categories whose names differ only in case or spaces share one.
+    ...[...new Set(products.map((p) => p.category).filter(Boolean).map(categoryPath))].map((path) => ({
+      url: `${SITE_URL}${path}`,
       changeFrequency: "daily" as const,
       priority: 0.9,
     })),
