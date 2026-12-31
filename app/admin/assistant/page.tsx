@@ -22,7 +22,7 @@ import {
 import { ADD_ON, formatPrice } from "@/components/shop/data"
 import { BarChart } from "@/components/admin/bar-chart"
 import { abandonedPipeline } from "@/lib/checkout-draft"
-import { SalesHistorySection } from "@/components/admin/sales-history"
+import { AbandonedHistorySection, SalesHistorySection } from "@/components/admin/sales-history"
 import { salesHistoryForPage } from "@/lib/sales-history"
 import { bucketize, chartUnit, periodChoices, periodText, plural, readPeriod, unitTitle } from "@/lib/stats-period"
 
@@ -31,6 +31,8 @@ import { bucketize, chartUnit, periodChoices, periodText, plural, readPeriod, un
 // /api/assistant/stats, in words, tiles, charts and a table.
 
 export const dynamic = "force-dynamic"
+// Room for the first read of the sales history (lib/sales-history.ts), run after the response.
+export const maxDuration = 300
 export const metadata: Metadata = { title: "Статистика консультанта", robots: { index: false, follow: false } }
 
 /** Categorical slots 1 and 2 of the charts' palette (validated for colour blindness on white). */
@@ -465,7 +467,7 @@ export default async function AssistantStatsPage({
         title="Усі продажі сайту й Telegram"
         lines={[
           { source: "site", name: "Сайт yarnpremium", note: "оформлені на сайті" },
-          { source: "chat", name: "Telegram-чати", note: "менеджери, «Телеграм номерний»" },
+          { source: "chat", name: "Telegram-чати менеджерок", note: "особистий Telegram магазину («Телеграм номерний»), не канал новинок" },
           { source: "oldSite", name: "Старий сайт", note: "джерело «Сайт»" },
         ]}
         footnote={
@@ -474,6 +476,8 @@ export default async function AssistantStatsPage({
             : undefined
         }
       />
+
+      <AbandonedHistorySection history={sales} />
 
       <SoldSection orders={assistedOrders} period={period} ordersAssisted={s.ordersAssisted} />
 
