@@ -7,8 +7,10 @@ import { telegramChannel, telegramConfigured, tg } from "@/lib/telegram"
 import { RUBRICS, rubricOf } from "@/lib/telegram-rubrics"
 import { applyColorPhotos } from "@/lib/telegram-photos"
 import { checkCatalogSync } from "@/lib/telegram-staff"
+import { pickReviews, renderReviews, reviewsPostEnabled } from "@/lib/telegram-reviews"
 import {
   POST_HOUR,
+  announcedByDay,
   type Post,
   introPost,
   kyivHour,
@@ -25,7 +27,9 @@ import {
 //
 // Only production posts and keeps the queue: previews share its Redis. On a
 // preview, opening this URL shows what the next post would say (?sample:
-// the newest products, to see the format with an empty queue).
+// the newest products, to see the format with an empty queue; ?reviews=7:
+// the «what buyers say» post as it would have followed each of the last 7
+// days' news, lib/telegram-reviews.ts).
 export const dynamic = "force-dynamic"
 export const maxDuration = 300
 
@@ -43,7 +47,11 @@ export async function GET(req: NextRequest) {
   const started = Date.now()
   try {
     const products = await readCatalog()
-    if (!production) return NextResponse.json(await preview(products, req.nextUrl.searchParams.has("sample")))
+    if (!production) {
+      const days = Number(req.nextUrl.searchParams.get("reviews"))
+      if (days > 0) return NextResponse.json(await reviewsPreview(products, Math.min(days, 30)))
+      return NextResponse.json(await preview(products, req.nextUrl.searchParams.has("sample")))
+    }
 
     const webhook = await ensureWebhook().catch((e: Error) => ({ error: e.message }))
     // A sync that times out can't report itself: the staff group hears of it from here.
@@ -80,7 +88,26 @@ async function preview(products: Awaited<ReturnType<typeof readCatalog>>, sample
     intro: introPost(bot),
     posts: posts.map((post) => ({ rubric: post.rubric?.key ?? "mixed", type: post.type, ...renderPost(post, bot) })),
     digestForAllCategories: renderDigest(posts, RUBRICS.map((r) => r.key)),
+    reviewsEnabled: reviewsPostEnabled(),
+    reviews: await reviewsFor(posts),
   }
+}
+
+async function reviewsFor(posts: Post[], skip?: Set<string>) {
+  const picks = await pickReviews(posts.flatMap((p) => (p.type === "news" ? p.items : [])), skip)
+  return picks.length ? { picks: picks.map((p) => ({ id: p.review.id, level: p.level, category: p.category })), ...renderReviews(picks) } : null
+}
+
+/** Each of the last days' news and the reviews post after it; a review shown for one day isn't shown again, as in the channel. */
+async function reviewsPreview(products: Awaited<ReturnType<typeof readCatalog>>, days: number) {
+  const skip = new Set<string>()
+  const out = []
+  for (const { day, items } of (await announcedByDay(products, days)).reverse()) {
+    const reviews = await reviewsFor([{ type: "news", rubric: null, items }], skip)
+    for (const p of reviews?.picks ?? []) skip.add(p.id)
+    out.push({ day, news: items.map((i) => `${i.product.category} · ${i.product.name}`), reviews })
+  }
+  return { reviewsEnabled: reviewsPostEnabled(), days: out.reverse() }
 }
 
 async function recordAudience() {

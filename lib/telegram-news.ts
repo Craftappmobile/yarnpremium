@@ -38,6 +38,7 @@ import { CATEGORY_NOTES } from "@/lib/categories"
 import { MAX_TILES, collage, fullGrid } from "@/lib/telegram-collage"
 import { colourOf, spoolKey } from "@/lib/telegram-photos"
 import { type InlineButton, TelegramError, esc, keyboard, telegramChannel, tg } from "@/lib/telegram"
+import { markReviewsPosted, pickReviews, renderReviews, reviewsPostEnabled } from "@/lib/telegram-reviews"
 
 const KEY_SEEN = "tg:seen"
 const KEY_QUEUE = "tg:queue"
@@ -610,9 +611,15 @@ export function renderDigest(posts: Post[], rubricKeys: string[]): Rendered | nu
  * turns the post into text.
  * Returns the photos' file ids, to send them on without fetching them again.
  */
-export async function sendPost(chatId: string | number, m: Rendered): Promise<{ fileIds: string[]; messageId?: number }> {
+export async function sendPost(
+  chatId: string | number,
+  m: Rendered,
+  replyTo?: number,
+): Promise<{ fileIds: string[]; messageId?: number }> {
   const fileIds = (messages: any[]) => messages.map((msg) => msg.photo?.at(-1)?.file_id).filter(Boolean)
-  const markup = m.buttons.length ? { reply_markup: keyboard(m.buttons) } : {}
+  // A reply quotes the post it answers; if that one is gone, the post goes out anyway.
+  const reply = replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}
+  const markup = { ...reply, ...(m.buttons.length ? { reply_markup: keyboard(m.buttons) } : {}) }
   try {
     if (m.photos.length >= 2) {
       const picture = await collage(m.photos, m.numbered).catch((e: Error) => {
@@ -632,7 +639,7 @@ export async function sendPost(chatId: string | number, m: Rendered): Promise<{ 
         media: photo,
         ...(i === 0 ? { caption: m.caption, parse_mode: "HTML" } : {}),
       }))
-      const messages = await tg<any[]>("sendMediaGroup", { chat_id: chatId, media })
+      const messages = await tg<any[]>("sendMediaGroup", { chat_id: chatId, media, ...reply })
       return { fileIds: fileIds(messages), messageId: messages[0]?.message_id }
     }
     if (m.photos.length === 1) {
@@ -736,6 +743,8 @@ export interface PublishReport {
   posted: { rubric: string; type: Post["type"]; products: number }[]
   failed?: string[]
   dropped?: number
+  /** The «what buyers say» post after the news (lib/telegram-reviews.ts). */
+  reviews?: string
   subscribers?: { sent: number; removed: number; failed: number; unfinished?: boolean }
 }
 
@@ -768,11 +777,11 @@ export async function publishDaily(products: Product[], deadline: number, now = 
   const channel = telegramChannel()
   report.intro = await ensureIntro().catch((e: Error) => `failed: ${e.message}`)
 
-  const sent: { post: Post; fileIds: string[] }[] = []
+  const sent: { post: Post; fileIds: string[]; messageId?: number }[] = []
   for (const post of posts) {
     try {
-      const { fileIds } = await sendPost(channel, renderPost(post, bot))
-      sent.push({ post, fileIds })
+      const { fileIds, messageId } = await sendPost(channel, renderPost(post, bot))
+      sent.push({ post, fileIds, messageId })
       const count = post.type === "promo" ? post.products.length : post.items.length
       report.posted.push({ rubric: post.rubric?.key ?? "mixed", type: post.type, products: count })
       if (post.type === "promo") await r.sAdd(KEY_PROMOS, post.key)
@@ -791,8 +800,46 @@ export async function publishDaily(products: Product[], deadline: number, now = 
     await new Promise((res) => setTimeout(res, 3000))
   }
 
+  if (reviewsPostEnabled()) report.reviews = await publishReviews(channel, sent).catch((e: Error) => `failed: ${e.message}`)
   if (sent.length) report.subscribers = await deliverToSubscribers(sent, deadline)
   return report
+}
+
+/**
+ * After the day's news, what buyers say about their yarn: one post replying
+ * to the news post of the first review's category.
+ */
+async function publishReviews(channel: string, sent: { post: Post; messageId?: number }[]): Promise<string> {
+  const news = sent.filter((s): s is { post: Extract<Post, { type: "news" }>; messageId?: number } => s.post.type === "news")
+  const picks = await pickReviews(news.flatMap((s) => s.post.items))
+  if (!picks.length) return "none fit"
+  const answers = news.find((s) => s.post.items.some((i) => i.product.category === picks[0].category)) ?? news[0]
+  await sendPost(channel, renderReviews(picks), answers?.messageId)
+  await markReviewsPosted(picks)
+  const r = await redis()
+  const entry: LogEntry = { at: new Date().toISOString(), title: `Відгуки до новинок: ${picks.length}`, type: "news", products: 0 }
+  await r.multi().lPush(KEY_LOG, JSON.stringify(entry)).lTrim(KEY_LOG, 0, 99).exec()
+  await countTelegram({ posts: 1 })
+  return `${picks.length} posted`
+}
+
+/**
+ * What the channel posted on each of the last `days` days, as far as the
+ * catalog still knows the products (`announcedAt` in tg:seen), newest day
+ * first: to show the reviews post on real days before it is turned on.
+ */
+export async function announcedByDay(products: Product[], days: number, now = Date.now()): Promise<{ day: string; items: NewsItem[] }[]> {
+  const seen = await (await redis()).hGetAll(KEY_SEEN)
+  const bySku = new Map(products.map((p) => [p.sku, p]))
+  const byDay = new Map<string, NewsItem[]>()
+  for (const [sku, json] of Object.entries(seen)) {
+    const s = JSON.parse(json) as Seen
+    const product = bySku.get(sku)
+    if (!product || !s.announcedAt || now - s.announcedAt > days * 24 * 3600_000) continue
+    const day = kyivDay(s.announcedAt)
+    byDay.set(day, [...(byDay.get(day) ?? []), { product, kind: "new", rubric: rubricOf(product.category, product.name) }])
+  }
+  return [...byDay.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([day, items]) => ({ day, items: mergeSpools(items) }))
 }
 
 export async function readPostLog(limit = 30): Promise<LogEntry[]> {

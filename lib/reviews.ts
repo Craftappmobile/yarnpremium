@@ -281,3 +281,44 @@ export async function latestReviews(offset: number, limit: number): Promise<{ re
 export async function reviewCount(): Promise<number> {
   return (await redis()).zCard(KEY_ALL)
 }
+
+/** How closely a review matches the yarn it is shown with: the same yarn (a colour or a lot of it), or only its category. */
+export type ReviewLevel = "yarn" | "category"
+
+/**
+ * Reviews of the yarn these products are, for the channel's post after the
+ * day's news (lib/telegram-reviews.ts): those of the products themselves and
+ * of other colours and lots of their yarns («Артикул») first, then of their
+ * category, each newest first; `skip` are left out.
+ */
+export async function reviewsAbout(
+  products: Product[],
+  skip: Set<string>,
+  limit = 12,
+): Promise<{ review: Review; level: ReviewLevel }[]> {
+  const r = await redis()
+  const yarnKeys = [
+    ...new Set([
+      ...products.map((p) => idx("sku", p.sku)),
+      ...products.filter((p) => p.article).map((p) => idx("line", p.article)),
+    ]),
+  ]
+  const catKeys = [
+    ...new Set(
+      products.filter((p) => p.category && p.category.toLowerCase() !== SALE_CATEGORY).map((p) => idx("cat", p.category)),
+    ),
+  ]
+  const read = async (keys: string[]) => {
+    const lists = await Promise.all(keys.map((k) => r.zRangeWithScores(k, 0, limit - 1, { REV: true })))
+    return lists
+      .flat()
+      .sort((a, b) => b.score - a.score)
+      .map((x) => x.value)
+  }
+  const [yarn, cat] = await Promise.all([read(yarnKeys), read(catKeys)])
+  const levels = new Map<string, ReviewLevel>()
+  for (const id of yarn) if (!skip.has(id) && !levels.has(id)) levels.set(id, "yarn")
+  for (const id of cat) if (!skip.has(id) && !levels.has(id)) levels.set(id, "category")
+  const ids = [...levels.keys()].slice(0, limit * 2)
+  return (await readMany(ids)).map((review) => ({ review, level: levels.get(review.id)! }))
+}
