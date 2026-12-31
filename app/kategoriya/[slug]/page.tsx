@@ -9,10 +9,14 @@ import { categoryBySlug, categoryPath, categorySlug, categoryTitle } from "@/lib
 import { similarCategories } from "@/lib/similar-categories"
 import { openGraph } from "@/lib/og"
 import { categoryMetaDescription } from "@/lib/meta-description"
+import { reviewsForCategory } from "@/lib/reviews"
+import { redisConfigured } from "@/lib/redis"
+import { CategoryReviews } from "@/components/shop/reviews"
 
 // A category's own page: the catalog opened on it, rendered on the first
 // visit and refreshed like the home page. A category with nothing left says
-// so and shows the ones like it.
+// so and shows the ones like it. Under the products, a few buyers' reviews of
+// the category's yarn, sold-out colours included (lib/reviews.ts).
 export const revalidate = 3600
 
 export function generateStaticParams() {
@@ -52,12 +56,22 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function CategoryPage({ params }: { params: Promise<{ slug: string }> }) {
   const { products, summary, category, soldOut, movedTo } = await load((await params).slug)
   if (category) {
+    const own = products.filter((p) => p.category === category)
+    const aliases = Object.entries(RENAMED_CATEGORIES).flatMap(([old, now]) => (now === category ? [old] : []))
+    const reviews = redisConfigured()
+      ? await reviewsForCategory(
+          category,
+          own.map((p) => p.article),
+          aliases,
+        ).catch(() => [])
+      : []
     return (
       <main className="min-h-screen">
         <MinimalShop
-          initial={packCatalog(products.filter((p) => p.category === category).slice(0, FIRST_SCREEN))}
+          initial={packCatalog(own.slice(0, FIRST_SCREEN))}
           summary={summary}
           category={category}
+          reviews={reviews.length > 0 ? <CategoryReviews reviews={reviews} category={category} /> : undefined}
           catalogVersion={Date.now().toString(36)}
         />
       </main>

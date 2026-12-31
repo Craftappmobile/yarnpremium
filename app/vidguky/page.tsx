@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { notFound } from "next/navigation"
 import { latestReviews } from "@/lib/reviews"
 import { redisConfigured } from "@/lib/redis"
 import { ReviewCard } from "@/components/shop/reviews"
@@ -11,11 +12,27 @@ export const dynamic = "force-dynamic"
 
 const PER_PAGE = 30
 
-export const metadata: Metadata = {
-  title: "Відгуки покупців",
-  description: "Що пишуть покупці SINCERITA про італійську пряжу і вироби з неї: відгуки з фото готових робіт.",
-  alternates: { canonical: "/vidguky" },
-  openGraph: openGraph({ url: "/vidguky" }),
+const DESCRIPTION = "Що пишуть покупці SINCERITA про італійську пряжу і вироби з неї: відгуки з фото готових робіт."
+
+const pageOf = (params: Record<string, string | string[] | undefined>) => Math.max(1, Math.floor(Number(params.page)) || 1)
+
+// Every page of reviews is its own for search (its own text), so each one is
+// canonical to itself; pointing them all at the first hid the older reviews.
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}): Promise<Metadata> {
+  const page = pageOf(await searchParams)
+  const url = page === 1 ? "/vidguky" : `/vidguky?page=${page}`
+  const title = page === 1 ? "Відгуки покупців" : `Відгуки покупців — сторінка ${page}`
+  const description = page === 1 ? DESCRIPTION : `${DESCRIPTION} Сторінка ${page}.`
+  return {
+    title,
+    description,
+    alternates: { canonical: url },
+    openGraph: openGraph({ url, ...(page === 1 ? {} : { title, description }) }),
+  }
 }
 
 export default async function ReviewsPage({
@@ -24,11 +41,13 @@ export default async function ReviewsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const params = await searchParams
-  const page = Math.max(1, Math.floor(Number(params.page)) || 1)
+  const page = pageOf(params)
   const { reviews, total } = redisConfigured()
     ? await latestReviews((page - 1) * PER_PAGE, PER_PAGE).catch(() => ({ reviews: [], total: 0 }))
     : { reviews: [], total: 0 }
   const pages = Math.max(1, Math.ceil(total / PER_PAGE))
+  // Past the last page: no empty pages for search to find.
+  if (page > pages && total > 0) notFound()
 
   return (
     <main id="content" className="min-h-screen bg-zinc-50 dark:bg-zinc-950">

@@ -19,6 +19,7 @@
 
 import { revalidatePath } from "next/cache"
 import type { Product } from "@/components/shop/data"
+import { categoryPath } from "@/lib/category-url"
 import { matchOldProduct } from "@/lib/old-urls"
 import { redis } from "@/lib/redis"
 
@@ -197,13 +198,22 @@ export async function deleteReview(id: string, catalog: Product[]): Promise<Revi
  */
 function refreshPages(reviews: (Review | null)[], catalog: Product[]) {
   const skus = new Set<string>()
+  const categories = new Set<string>()
   for (const r of reviews) {
     if (!r) continue
-    for (const s of r.skus) skus.add(s)
+    if (r.category) categories.add(r.category)
+    for (const s of r.skus) {
+      skus.add(s)
+      const p = catalog.find((x) => x.sku === s)
+      if (p?.category) categories.add(p.category)
+    }
     if (r.line) for (const p of catalog) if (p.article.toLowerCase() === r.line) skus.add(p.sku)
   }
   try {
     revalidatePath("/vidguky")
+    // The categories' pages show a few reviews too (app/kategoriya).
+    if (categories.size > 20) revalidatePath("/kategoriya/[slug]", "page")
+    else for (const c of categories) revalidatePath(categoryPath(c))
     // Many at once (the import): every product page, the category's ones included.
     if (reviews.length > 20 || skus.size > 400) revalidatePath("/product/[sku]", "page")
     else for (const s of skus) revalidatePath(`/product/${encodeURIComponent(s)}`)
@@ -228,6 +238,38 @@ export async function reviewsForProduct(product: Product, limit = 6): Promise<Re
   ]
   const lists = await Promise.all(keys.map((k) => r.zRange(k, 0, limit - 1, { REV: true })))
   return readMany([...new Set(lists.flat())].slice(0, limit))
+}
+
+/**
+ * For a category's page: reviews of its yarn, the sold-out products' ones
+ * included (they keep their category in the index). Those filed under the
+ * category come first, then those of the yarns («Артикул») it sells now, so a
+ * review of a colour gone from the shop still shows with the yarn.
+ * `aliases` are its old names (lib/categories.ts RENAMED_CATEGORIES).
+ */
+export async function reviewsForCategory(
+  category: string,
+  articles: string[],
+  aliases: string[] = [],
+  limit = 4,
+): Promise<Review[]> {
+  const r = await redis()
+  const cats = [category, ...aliases].filter((c) => c && c.toLowerCase() !== SALE_CATEGORY)
+  const keys = [
+    ...cats.map((c) => idx("cat", c)),
+    ...[...new Set(articles.filter(Boolean).map((a) => a.toLowerCase()))].slice(0, 40).map((a) => idx("line", a)),
+  ]
+  if (keys.length === 0) return []
+  const lists = await Promise.all(keys.map((k) => r.zRange(k, 0, limit - 1, { REV: true })))
+  // Category first (newest of them), then the yarns, in turn, so one yarn doesn't fill the block.
+  const ids: string[] = []
+  const catLists = lists.slice(0, cats.length).flat()
+  const lineLists = lists.slice(cats.length)
+  for (const id of catLists) if (!ids.includes(id)) ids.push(id)
+  for (let i = 0; ids.length < limit * 2 && lineLists.some((l) => l.length > i); i++)
+    for (const l of lineLists) if (l[i] && !ids.includes(l[i])) ids.push(l[i])
+  // A few spare ids, in case one was deleted meanwhile.
+  return (await readMany(ids.slice(0, limit * 2))).slice(0, limit)
 }
 
 export async function latestReviews(offset: number, limit: number): Promise<{ reviews: Review[]; total: number }> {

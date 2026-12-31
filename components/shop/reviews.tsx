@@ -2,7 +2,8 @@ import Image from "next/image"
 import Link from "next/link"
 import type { Review } from "@/lib/reviews"
 
-// Buyers' reviews (lib/reviews.ts): under a product on its page, and on /vidguky.
+// Buyers' reviews (lib/reviews.ts): under a product on its page, under a
+// category's products, and on /vidguky.
 
 const monthYear = (iso: string) =>
   new Date(iso).toLocaleDateString("uk-UA", { timeZone: "Europe/Kiev", month: "long", year: "numeric" })
@@ -76,6 +77,31 @@ export function ProductReviews({ reviews, sku }: { reviews: Review[]; sku: strin
       <div className="mt-4 grid gap-3 md:grid-cols-2">
         {reviews.map((r) => (
           <ReviewCard key={r.id} review={r} currentSku={sku} />
+        ))}
+      </div>
+    </section>
+  )
+}
+
+/** Under a category's products: a few reviews of its yarn, sold-out colours included. */
+export function CategoryReviews({ reviews, category }: { reviews: Review[]; category: string }) {
+  if (reviews.length === 0) return null
+  return (
+    <section className="mt-12" aria-labelledby="category-reviews-title">
+      <div className="flex items-baseline justify-between gap-4">
+        <h2
+          id="category-reviews-title"
+          className="text-sm font-semibold uppercase tracking-wide text-balance text-zinc-700 dark:text-zinc-300"
+        >
+          Відгуки про «{category}»
+        </h2>
+        <Link href="/vidguky" className="shrink-0 text-sm text-zinc-500 underline underline-offset-2 hover:text-zinc-900 dark:hover:text-zinc-100">
+          Усі відгуки
+        </Link>
+      </div>
+      <div className="mt-4 grid gap-3 md:grid-cols-2">
+        {reviews.map((r) => (
+          <ReviewCard key={r.id} review={r} />
         ))}
       </div>
     </section>
