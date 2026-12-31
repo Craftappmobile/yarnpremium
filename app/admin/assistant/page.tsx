@@ -22,6 +22,8 @@ import {
 import { ADD_ON, formatPrice } from "@/components/shop/data"
 import { BarChart } from "@/components/admin/bar-chart"
 import { abandonedPipeline } from "@/lib/checkout-draft"
+import { SalesHistorySection } from "@/components/admin/sales-history"
+import { salesHistoryForPage } from "@/lib/sales-history"
 import { bucketize, chartUnit, periodChoices, periodText, plural, readPeriod, unitTitle } from "@/lib/stats-period"
 
 // Whether the shopping assistant pays off, for the shop's owner:
@@ -375,6 +377,7 @@ export default async function AssistantStatsPage({
   const abandoned = summarizeAbandoned(daily)
   const pipeline = await abandonedPipeline().catch(() => null)
   const catalogMeta = await readCatalogMeta().catch(() => null)
+  const sales = await salesHistoryForPage().catch(() => null)
   const chronological = [...daily].reverse()
 
   return (
@@ -456,6 +459,21 @@ export default async function AssistantStatsPage({
           )}
         />
       </section>
+
+      <SalesHistorySection
+        history={sales}
+        title="Усі продажі сайту й Telegram"
+        lines={[
+          { source: "site", name: "Сайт yarnpremium", note: "оформлені на сайті" },
+          { source: "chat", name: "Telegram-чати", note: "менеджери, «Телеграм номерний»" },
+          { source: "oldSite", name: "Старий сайт", note: "джерело «Сайт»" },
+        ]}
+        footnote={
+          sales?.telegram.orders
+            ? `З замовлень сайту ${sales.telegram.orders} на ${uah(sales.telegram.revenue)} оформлено після переходу з Telegram-каналу чи бота (KeyCRM позначає це з 4 листопада 2026 року). Вони вже входять у суму сайту.`
+            : undefined
+        }
+      />
 
       <SoldSection orders={assistedOrders} period={period} ordersAssisted={s.ordersAssisted} />
 

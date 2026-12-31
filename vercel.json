@@ -22,6 +22,10 @@
     {
       "path": "/api/cron/reviews",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/sales-history",
+      "schedule": "40 1 * * *"
     }
   ]
 }

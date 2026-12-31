@@ -16,6 +16,8 @@ import { readWeighings, readWeightsTopic } from "@/lib/telegram-weights"
 import { readInviteLinks } from "@/lib/telegram-invites"
 import { TelegramResults } from "@/components/admin/telegram-results"
 import { periodText, readPeriod } from "@/lib/stats-period"
+import { SalesHistorySection } from "@/components/admin/sales-history"
+import { salesHistoryForPage } from "@/lib/sales-history"
 
 // The Telegram channel's daily post, for the shop's owner:
 // /admin/telegram?key=<ASSISTANT_STATS_KEY>&days=30 (7, 30, 90, 182, 365 or all). What the channel and the
@@ -64,6 +66,7 @@ export default async function TelegramAdminPage({
     readTelegramStats(p.days, { trimStart: p.all }),
     readIntro(),
   ])
+  const sales = await salesHistoryForPage().catch(() => null)
   const [staff, remnantsTopic, reviewsTopic, reviewsOutage, reviews, photoChannel, photoPending, photoLog] = await Promise.all([
     readStaffChat().catch(() => null),
     readStaffChat("remnants").catch(() => null),
@@ -104,6 +107,16 @@ export default async function TelegramAdminPage({
       </header>
 
       <TelegramResults daily={daily} period={p} statsKey={key} />
+
+      <SalesHistorySection
+        history={sales}
+        title="Усі продажі з Telegram"
+        lines={[
+          { source: "chat", name: "Telegram-чати", note: "менеджери, «Телеграм номерний»" },
+          { source: "telegram", name: "Сайт після Telegram", note: "перехід із каналу чи бота" },
+        ]}
+        footnote="«Сайт після Telegram» — замовлення сайту з міткою utm_source=telegram: KeyCRM її записує з 4 листопада 2026 року, тож раніші покупки після постів сюди не потрапили."
+      />
 
       <section className="space-y-2 rounded-2xl border border-zinc-200 bg-white p-5 text-sm leading-relaxed">
         <h2 className="text-lg font-semibold">Хто приходить у канал із сайту: {periodText(p, daily.at(-1)?.day ?? null).toLowerCase()}</h2>
