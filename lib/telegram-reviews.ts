@@ -104,8 +104,10 @@ export function renderReviews(picks: ReviewPick[]): Rendered {
       if (i > 0) lines.push("")
       lines.push(`«${esc(pick.review.text.trim())}»`)
       if (pick.level === "category") {
+        // The yarn it was about, when that is one short name and says more than the category.
         const about = pick.review.about.trim()
-        lines.push(`<i>Відгук про іншу пряжу цієї категорії${about ? `: ${esc(about)}` : ""}</i>`)
+        const named = about && !about.includes(",") && about.length <= 60 && about.toLowerCase() !== category.toLowerCase()
+        lines.push(`<i>Відгук про іншу пряжу цієї категорії${named ? `: ${esc(about)}` : ""}</i>`)
       }
     })
   }
