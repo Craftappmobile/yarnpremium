@@ -8,7 +8,7 @@ import { openGraph } from "@/lib/og"
 // search (an ad's page, not the shop's), and static: it renders at build time.
 
 const campaign = CAMPAIGNS.find((c) => c.name === "Чорна п'ятниця")!
-const title = "Чорна п'ятниця Sincerita — тільки для своїх"
+const title = "Чорна п'ятниця SINCERITA — тільки для своїх"
 const description = "Вже стартувала! Лише 3 дні, і все — в закритому Telegram."
 
 export const metadata: Metadata = {

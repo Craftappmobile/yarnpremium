@@ -232,7 +232,11 @@ export async function syncCatalog({ minIntervalMs = 0 } = {}): Promise<SyncRepor
       ]),
     )
 
-    const categoryName = new Map<number, string>(categories.map((c: any) => [c.id, String(c.name ?? "").trim()]))
+    // Spaces squeezed: KeyCRM has «Сток Травка» and «Сток  Травка» (two spaces) as two
+    // categories, which would be two catalog sections with one address.
+    const categoryName = new Map<number, string>(
+      categories.map((c: any) => [c.id, String(c.name ?? "").replace(/\s+/g, " ").trim()]),
+    )
     const productById = new Map<number, any>(products.map((p: any) => [p.id, p]))
 
     const skuProduct = skuProducts(offers, productById)

@@ -52,7 +52,7 @@ export function TelegramLanding({ endsAt }: { endsAt?: string }) {
 
       <div className="mx-auto my-auto flex w-full max-w-md flex-col items-center gap-5 pb-10 pt-6 text-center">
         <h1 className="text-[34px] font-extrabold leading-[1.1] tracking-tight text-balance">
-          <span aria-hidden>🖤 </span>Чорна п&apos;ятниця Sincerita — тільки для своїх.
+          <span aria-hidden>🖤 </span>Чорна п&apos;ятниця SINCERITA — тільки для своїх.
         </h1>
         <span className="rounded-xl bg-zinc-950 px-4 py-1.5 text-[26px] font-extrabold leading-tight tracking-tight text-white">
           Вже стартувала!
