@@ -25,6 +25,9 @@ export async function GET(req: NextRequest) {
       chat: result.chat.orders,
       oldSite: result.oldSite.orders,
       telegram: result.telegram.orders,
+      addOns: result.addOns.orders,
+      abandoned: result.abandoned.carts,
+      recovered: result.abandoned.recovered,
       keycrm: usage,
     }
     console.log("[sales-history]", JSON.stringify(report))

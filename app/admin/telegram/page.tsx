@@ -26,6 +26,8 @@ import { salesHistoryForPage } from "@/lib/sales-history"
 // post will say, what went out.
 
 export const dynamic = "force-dynamic"
+// Room for the first read of the sales history (lib/sales-history.ts), run after the response.
+export const maxDuration = 300
 export const metadata: Metadata = { title: "Telegram-канал", robots: { index: false, follow: false } }
 
 function Tile({ label, value, note }: { label: string; value: string; note?: string }) {
@@ -112,7 +114,7 @@ export default async function TelegramAdminPage({
         history={sales}
         title="Усі продажі з Telegram"
         lines={[
-          { source: "chat", name: "Telegram-чати", note: "менеджери, «Телеграм номерний»" },
+          { source: "chat", name: "Telegram-чати менеджерок", note: "особистий Telegram магазину («Телеграм номерний»), не канал новинок" },
           { source: "telegram", name: "Сайт після Telegram", note: "перехід із каналу чи бота" },
         ]}
         footnote="«Сайт після Telegram» — замовлення сайту з міткою utm_source=telegram: KeyCRM її записує з 4 листопада 2026 року, тож раніші покупки після постів сюди не потрапили."
