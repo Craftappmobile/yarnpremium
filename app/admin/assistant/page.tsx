@@ -22,15 +22,15 @@ import {
 import { ADD_ON, formatPrice } from "@/components/shop/data"
 import { BarChart } from "@/components/admin/bar-chart"
 import { abandonedPipeline } from "@/lib/checkout-draft"
+import { bucketize, chartUnit, periodChoices, periodText, plural, readPeriod, unitTitle } from "@/lib/stats-period"
 
 // Whether the shopping assistant pays off, for the shop's owner:
-// /admin/assistant?key=<ASSISTANT_STATS_KEY>&days=30. The same figures as
+// /admin/assistant?key=<ASSISTANT_STATS_KEY>&days=30 (7, 30, 90, 182, 365 or all). The same figures as
 // /api/assistant/stats, in words, tiles, charts and a table.
 
 export const dynamic = "force-dynamic"
 export const metadata: Metadata = { title: "Статистика консультанта", robots: { index: false, follow: false } }
 
-const PERIODS = [7, 30, 90]
 /** Categorical slots 1 and 2 of the charts' palette (validated for colour blindness on white). */
 const BLUE = "#2a78d6"
 const ORANGE = "#eb6834"
@@ -39,25 +39,18 @@ const usd = (n: number, digits = 2) =>
   `$${n.toLocaleString("uk-UA", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
 const uah = (n: number | null) => (n === null ? "—" : formatPrice(Math.round(n)).replace(/,00(?= ₴)/, ""))
 const percent = (n: number | null) => (n === null ? "—" : `${Math.round(n * 100)}%`)
-const plural = (n: number, one: string, few: string, many: string) => {
-  const m10 = n % 10
-  const m100 = n % 100
-  if (m10 === 1 && m100 !== 11) return one
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few
-  return many
-}
 
-function Verdict({ s, days }: { s: StatsSummary; days: number }) {
+function Verdict({ s, period }: { s: StatsSummary; period: string }) {
   if (s.conversations === 0) {
     return (
       <p>
-        За {days} {plural(days, "день", "дні", "днів")} ще не було жодної розмови з консультантом. Цифри зʼявляться,
+        {period} ще не було жодної розмови з консультантом. Цифри зʼявляться,
         щойно покупці почнуть писати в чат.
       </p>
     )
   }
   const sentences = [
-    `За ${days} ${plural(days, "день", "дні", "днів")} консультант провів ${s.conversations} ${plural(s.conversations, "розмову", "розмови", "розмов")}` +
+    `${period} консультант провів ${s.conversations} ${plural(s.conversations, "розмову", "розмови", "розмов")}` +
       (s.costUsd !== null ? ` і коштував ${usd(s.costUsd)}.` : "."),
     s.ordersAssisted > 0
       ? `Ті, хто писав у чат, оформили ${s.ordersAssisted} ${plural(s.ordersAssisted, "замовлення", "замовлення", "замовлень")} на ${uah(s.revenueAssisted)} — це ${percent(s.assistedShare)} усіх замовлень сайту.`
@@ -127,7 +120,7 @@ const when = (iso: string) =>
   })
 
 /** What the buyers who wrote to the assistant bought: by product, and order by order. */
-function SoldSection({ orders, days, ordersAssisted }: { orders: AssistedOrder[]; days: number; ordersAssisted: number }) {
+function SoldSection({ orders, period, ordersAssisted }: { orders: AssistedOrder[]; period: string; ordersAssisted: number }) {
   const products = soldProducts(orders)
   // Orders counted before the list began (7 October 2026) have no products here.
   const missing = Math.max(0, Math.round(ordersAssisted) - orders.length)
@@ -142,7 +135,7 @@ function SoldSection({ orders, days, ordersAssisted }: { orders: AssistedOrder[]
       )}
       {orders.length === 0 ? (
         <p className="rounded-2xl border border-zinc-200 bg-white p-5 text-base text-zinc-800">
-          За {days} {plural(days, "день", "дні", "днів")} товарів після чату ще не купували.
+          {period} товарів після чату ще не купували.
         </p>
       ) : (
         <>
@@ -216,12 +209,11 @@ function SoldSection({ orders, days, ordersAssisted }: { orders: AssistedOrder[]
   )
 }
 
-function AbandonedSection({ a, days, pipeline }: { a: AbandonedSummary; days: number; pipeline: string | null }) {
-  const period = `${days} ${plural(days, "день", "дні", "днів")}`
+function AbandonedSection({ a, period, pipeline }: { a: AbandonedSummary; period: string; pipeline: string | null }) {
   const verdict =
     a.checkouts === 0
-      ? `За ${period} кинутих оформлень не було: усі, хто ввів телефон, оформили замовлення.`
-      : `За ${period} ${a.checkouts} ${plural(a.checkouts, "людина ввела", "людини ввели", "людей ввели")} телефон на оформленні, але не замовили (${percent(a.rate)} тих, хто дійшов до телефону). Кошики на ${uah(a.value)}.` +
+      ? `${period} кинутих оформлень не було: усі, хто ввів телефон, оформили замовлення.`
+      : `${period} ${a.checkouts} ${plural(a.checkouts, "людина ввела", "людини ввели", "людей ввели")} телефон на оформленні, але не замовили (${percent(a.rate)} тих, хто дійшов до телефону). Кошики на ${uah(a.value)}.` +
         (a.assisted
           ? ` З них ${a.assisted} писали консультанту (${percent(a.rateAssisted)} серед тих, хто писав).`
           : " Серед них ніхто не писав консультанту.")
@@ -243,12 +235,11 @@ function AbandonedSection({ a, days, pipeline }: { a: AbandonedSummary; days: nu
   )
 }
 
-function AddOnSection({ a, days }: { a: AddOnSummary; days: number }) {
-  const period = `${days} ${plural(days, "день", "дні", "днів")}`
+function AddOnSection({ a, period }: { a: AddOnSummary; period: string }) {
   const verdict =
     a.addOns === 0
-      ? `За ${period} доповнень ще не було. Їх пропонують ${ADD_ON.minutes} хв після оформлення на сторінці «Дякуємо» (−${ADD_ON.percent}%, не більше ${ADD_ON.percent}% від суми замовлення).`
-      : `За ${period} до ${a.addOns} ${plural(a.addOns, "замовлення", "замовлень", "замовлень")} з ${a.orders} додали ще товарів (${percent(a.takeRate)}) на ${uah(a.revenue)}; знижка на них — ${uah(a.discount)}.`
+      ? `${period} доповнень ще не було. Їх пропонують ${ADD_ON.minutes} хв після оформлення на сторінці «Дякуємо» (−${ADD_ON.percent}%, не більше ${ADD_ON.percent}% від суми замовлення).`
+      : `${period} до ${a.addOns} ${plural(a.addOns, "замовлення", "замовлень", "замовлень")} з ${a.orders} додали ще товарів (${percent(a.takeRate)}) на ${uah(a.revenue)}; знижка на них — ${uah(a.discount)}.`
   return (
     <section className="space-y-3">
       <h2 className="text-lg font-semibold">Доповнення після замовлення</h2>
@@ -263,11 +254,11 @@ function AddOnSection({ a, days }: { a: AddOnSummary; days: number }) {
   )
 }
 
-function VideoSection({ v, days, sync }: { v: VideoSummary; days: number; sync: SyncReport["videos"] | undefined }) {
+function VideoSection({ v, period, sync }: { v: VideoSummary; period: string; sync: SyncReport["videos"] | undefined }) {
   const share = (part: number, whole: number) => (whole > 0 ? percent(part / whole) : "—")
   let verdict: string
   if (v.pages === 0) {
-    verdict = `За ${days} ${plural(days, "день", "дні", "днів")} ніхто ще не відкривав товар із відео. Цифри зʼявляться, щойно на картках будуть відео з Google Drive.`
+    verdict = `${period} ніхто ще не відкривав товар із відео. Цифри зʼявляться, щойно на картках будуть відео з Google Drive.`
   } else if (v.sampleCompleted < 30 || v.ordersPage < 10) {
     verdict = `Сторінки з відео відкрили ${v.pages} разів, зразок до кінця додивились ${v.sampleCompleted}. Для висновку замало: зачекайте, доки буде хоча б 30 переглядів зразка до кінця і 10 замовлень.`
   } else if (v.conversionSample !== null && v.conversionNoSample !== null && v.conversionNoSample > 0) {
@@ -374,8 +365,10 @@ export default async function AssistantStatsPage({
   const key = typeof params.key === "string" ? params.key : ""
   if (!statsKeyValid(key) || !redisConfigured()) notFound()
 
-  const days = PERIODS.includes(Number(params.days)) ? Number(params.days) : 30
-  const [daily, assistedOrders] = await Promise.all([readStats(days), readAssistedOrders(days)])
+  const p = readPeriod(params.days)
+  const [daily, assistedOrders] = await Promise.all([readStats(p.days, { trimStart: p.all }), readAssistedOrders(p.days)])
+  const period = periodText(p, daily.at(-1)?.day ?? null)
+  const unit = chartUnit(daily.length)
   const s = summarize(daily)
   const video = summarizeVideo(daily)
   const addOn = summarizeAddOn(daily)
@@ -392,21 +385,21 @@ export default async function AssistantStatsPage({
           <p className="mt-1 text-sm text-zinc-500">Статистика ШІ-консультанта сайту, дні за київським часом</p>
         </div>
         <nav className="inline-flex rounded-xl border border-zinc-200 bg-white p-1 text-sm" aria-label="Період">
-          {PERIODS.map((p) => (
+          {periodChoices().map((c) => (
             <Link
-              key={p}
-              href={`/admin/assistant?key=${encodeURIComponent(key)}&days=${p}`}
-              aria-current={p === days ? "page" : undefined}
-              className={`rounded-lg px-3 py-1.5 ${p === days ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-100"}`}
+              key={c.value}
+              href={`/admin/assistant?key=${encodeURIComponent(key)}&days=${c.value}`}
+              aria-current={c.value === p.value ? "page" : undefined}
+              className={`rounded-lg px-3 py-1.5 ${c.value === p.value ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-100"}`}
             >
-              {p} днів
+              {c.label}
             </Link>
           ))}
         </nav>
       </header>
 
       <section className="rounded-2xl border border-zinc-200 bg-white p-5 text-base leading-relaxed text-zinc-800">
-        <Verdict s={s} days={days} />
+        <Verdict s={s} period={period} />
       </section>
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -442,29 +435,37 @@ export default async function AssistantStatsPage({
 
       <section className="grid gap-4 lg:grid-cols-2">
         <BarChart
-          title="Розмови за днями"
+          title={`Розмови ${unitTitle[unit]}`}
           series={[{ name: "Розмови", color: BLUE }]}
-          data={chronological.map((d) => ({ day: d.day, values: [d.conversations] }))}
+          unit={unit}
+          data={bucketize(
+            chronological.map((d) => ({ day: d.day, values: [d.conversations] })),
+            unit,
+          )}
         />
         <BarChart
-          title="Замовлення за днями"
+          title={`Замовлення ${unitTitle[unit]}`}
           series={[
             { name: "Писали в чат", color: BLUE },
             { name: "Без чату", color: ORANGE },
           ]}
-          data={chronological.map((d) => ({ day: d.day, values: [d.ordersAssisted, d.orders - d.ordersAssisted] }))}
+          unit={unit}
+          data={bucketize(
+            chronological.map((d) => ({ day: d.day, values: [d.ordersAssisted, d.orders - d.ordersAssisted] })),
+            unit,
+          )}
         />
       </section>
 
-      <SoldSection orders={assistedOrders} days={days} ordersAssisted={s.ordersAssisted} />
+      <SoldSection orders={assistedOrders} period={period} ordersAssisted={s.ordersAssisted} />
 
       <DayTable daily={daily} />
 
-      <AbandonedSection a={abandoned} days={days} pipeline={pipeline?.title || null} />
+      <AbandonedSection a={abandoned} period={period} pipeline={pipeline?.title || null} />
 
-      <AddOnSection a={addOn} days={days} />
+      <AddOnSection a={addOn} period={period} />
 
-      <VideoSection v={video} days={days} sync={catalogMeta?.videos} />
+      <VideoSection v={video} period={period} sync={catalogMeta?.videos} />
 
       <section className="space-y-2 rounded-2xl bg-zinc-100 p-5 text-sm leading-relaxed text-zinc-600">
         <p className="font-medium text-zinc-800">Як читати ці цифри</p>

@@ -1,7 +1,8 @@
 // Daily counters for judging whether the shopping assistant pays off: how much
 // it is used, what it costs, and how many orders it took part in.
 //
-// Redis key: assistant:stats:<YYYY-MM-DD>  hash  (Kyiv calendar day, kept 400 days)
+// Redis key: assistant:stats:<YYYY-MM-DD>  hash  (Kyiv calendar day, kept for good: the page's
+//                                            «Весь час»; a few hundred bytes a day)
 //   conversations, messages, refusals, errors, limited, products_shown
 //   tokens:<model>:input|output|cache_write|cache_read
 //   orders, revenue                              every order placed on the site
@@ -27,8 +28,10 @@
 
 import { timingSafeEqual } from "node:crypto"
 import { redis } from "@/lib/redis"
+import { trimEmptyStart } from "@/lib/stats-period"
 
 const KEY = (day: string) => `assistant:stats:${day}`
+/** The assistant:orders list only: the daily hashes are kept for good. */
 const KEEP = 400 * 86400
 
 /** USD per million tokens. Writing to the 5-minute cache costs 1.25× input. */
@@ -49,7 +52,6 @@ export async function countStats(add: Record<string, number>): Promise<void> {
     const m = (await redis()).multi()
     // Float increments throughout: an integer one fails on a field already holding a fraction (revenue).
     for (const [field, n] of entries) m.hIncrByFloat(key, field, n)
-    m.expire(key, KEEP)
     await m.exec()
   } catch (e) {
     console.error("[assistant stats]", (e as Error).message)
@@ -224,13 +226,19 @@ function toDay(day: string, h: Record<string, string>): DayStats {
   }
 }
 
-/** The last `days` days, newest first. */
-export async function readStats(days: number): Promise<DayStats[]> {
+/**
+ * The last `days` days, newest first. With `trimStart`, without the days
+ * before the first one holding any data (for «Весь час»).
+ */
+export async function readStats(days: number, { trimStart = false } = {}): Promise<DayStats[]> {
   const r = await redis()
   const now = Date.now()
   const list = Array.from({ length: days }, (_, i) => kyivDay(new Date(now - i * 86400_000)))
-  const hashes = await Promise.all(list.map((d) => r.hGetAll(KEY(d))))
-  return list.map((d, i) => toDay(d, hashes[i] as Record<string, string>))
+  const hashes = (await Promise.all(list.map((d) => r.hGetAll(KEY(d))))) as Record<string, string>[]
+  // Days counted before 31.12.2026 were written to expire after 400 days: kept for good once read.
+  await Promise.all(list.map((d, i) => (Object.keys(hashes[i]).length ? r.persist(KEY(d)) : null))).catch(() => {})
+  const daily = list.map((d, i) => ({ day: toDay(d, hashes[i]), filled: Object.keys(hashes[i]).length > 0 }))
+  return (trimStart ? trimEmptyStart(daily, (x) => x.filled) : daily).map((x) => x.day)
 }
 
 const round = (n: number, digits = 2) => Math.round(n * 10 ** digits) / 10 ** digits
