@@ -3,7 +3,7 @@
 import { AnimatePresence } from "motion/react"
 import { SlidersHorizontal } from "lucide-react"
 import { useReturnFocus } from "./use-return-focus"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ProductGrid } from "./product-grid"
 import { CartDrawer, CategoriesModal, MobileFiltersPanel, ProductModal, usePreloadDialogs } from "./lazy-dialogs"
 import { TopBar } from "./top-bar"
@@ -72,6 +72,7 @@ export default function MinimalShop({
   summary,
   category: pageCategory,
   soldOut,
+  reviews,
   catalogVersion,
 }: {
   initial: PackedCatalog
@@ -80,6 +81,8 @@ export default function MinimalShop({
   category?: string
   /** The category has nothing left: its page says so and shows these instead. */
   soldOut?: { similar: (GroupSummary | PromoSummary)[] }
+  /** On a category's page: buyers' reviews of its yarn, under the products while the category stays picked. */
+  reviews?: ReactNode
   /** When the page was built: changes after every catalog sync, order and stock update. */
   catalogVersion: string
 }) {
@@ -399,6 +402,7 @@ export default function MinimalShop({
                     </button>
                   </div>
                 )}
+                {reviews && pageCategory && category === pageCategory && query === "" && reviews}
               </>
             )}
           </div>
