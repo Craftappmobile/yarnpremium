@@ -2,6 +2,7 @@ import Link from "next/link"
 import { BarChart } from "@/components/admin/bar-chart"
 import { formatPriceShort } from "@/components/shop/data"
 import { type TelegramDay, campaignTitle } from "@/lib/telegram-stats"
+import { type Period, bucketize, chartUnit, periodChoices, periodText, plural, unitTitle } from "@/lib/stats-period"
 
 // What the Telegram channel and bot brought in a period, for /admin/telegram:
 // visits from posts, «купити» clicks, orders and revenue after them, audience,
@@ -22,24 +23,15 @@ const BLUE = "#2a78d6"
 const ORANGE = "#eb6834"
 
 const uah = (n: number) => formatPriceShort(Math.round(n))
-const plural = (n: number, one: string, few: string, many: string) => {
-  const m10 = n % 10
-  const m100 = n % 100
-  if (m10 === 1 && m100 !== 11) return one
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few
-  return many
-}
 
 /** What the channel and the bot brought in the period: visits, orders, revenue, audience. */
 export function TelegramResults({
   daily,
-  days,
-  periods,
+  period: p,
   statsKey,
 }: {
   daily: TelegramDay[]
-  days: number
-  periods: number[]
+  period: Period
   statsKey: string
 }) {
   const sum = (f: (d: TelegramDay) => number) => daily.reduce((s, d) => s + f(d), 0)
@@ -70,7 +62,8 @@ export function TelegramResults({
   }
   const byCampaign = [...campaigns.entries()].sort((a, b) => b[1].revenue - a[1].revenue || b[1].visits - a[1].visits)
   const chronological = [...daily].reverse()
-  const period = `За ${days} ${plural(days, "день", "дні", "днів")}`
+  const period = periodText(p, daily.at(-1)?.day ?? null)
+  const unit = chartUnit(daily.length)
 
   return (
     <section className="space-y-4">
@@ -80,14 +73,14 @@ export function TelegramResults({
           <p className="text-sm text-zinc-500">Переходи з постів і бота на сайт, замовлення після них, дні за київським часом</p>
         </div>
         <nav className="inline-flex rounded-xl border border-zinc-200 bg-white p-1 text-sm" aria-label="Період">
-          {periods.map((p) => (
+          {periodChoices().map((c) => (
             <Link
-              key={p}
-              href={`/admin/telegram?key=${encodeURIComponent(statsKey)}&days=${p}`}
-              aria-current={p === days ? "page" : undefined}
-              className={`rounded-lg px-3 py-1.5 ${p === days ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-100"}`}
+              key={c.value}
+              href={`/admin/telegram?key=${encodeURIComponent(statsKey)}&days=${c.value}`}
+              aria-current={c.value === p.value ? "page" : undefined}
+              className={`rounded-lg px-3 py-1.5 ${c.value === p.value ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-100"}`}
             >
-              {p} днів
+              {c.label}
             </Link>
           ))}
         </nav>
@@ -135,17 +128,25 @@ export function TelegramResults({
 
       <div className="grid gap-4 lg:grid-cols-2">
         <BarChart
-          title="Переходи за днями"
+          title={`Переходи ${unitTitle[unit]}`}
           series={[
             { name: "З каналу", color: BLUE },
             { name: "З бота", color: ORANGE },
           ]}
-          data={chronological.map((d) => ({ day: d.day, values: [d.visitsChannel, d.visitsBot] }))}
+          unit={unit}
+          data={bucketize(
+            chronological.map((d) => ({ day: d.day, values: [d.visitsChannel, d.visitsBot] })),
+            unit,
+          )}
         />
         <BarChart
-          title="Замовлення за днями"
+          title={`Замовлення ${unitTitle[unit]}`}
           series={[{ name: "Замовлення", color: BLUE }]}
-          data={chronological.map((d) => ({ day: d.day, values: [d.orders] }))}
+          unit={unit}
+          data={bucketize(
+            chronological.map((d) => ({ day: d.day, values: [d.orders] })),
+            unit,
+          )}
         />
       </div>
 

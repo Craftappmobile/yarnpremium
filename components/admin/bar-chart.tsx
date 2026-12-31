@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react"
 
-// A daily bar chart for the statistics pages: one bar per day, stacked when
-// there is more than one series, with a tooltip on hover or tap. Counts only.
+// A bar chart for the statistics pages: one bar per day (or per week or month
+// on long periods, `unit`), stacked when there is more than one series, with a
+// tooltip on hover or tap. Counts only.
 
 export interface Series {
   name: string
@@ -12,7 +13,7 @@ export interface Series {
 }
 
 export interface BarDay {
-  /** YYYY-MM-DD */
+  /** YYYY-MM-DD: the day, or the first day of the bar's week or month. */
   day: string
   /** One value per series, in the order of `series`. */
   values: number[]
@@ -34,6 +35,20 @@ const asDate = (day: string) => new Date(`${day}T12:00:00Z`)
 const shortDate = (day: string) => `${asDate(day).getUTCDate()}.${asDate(day).getUTCMonth() + 1}`
 const longDate = (day: string) =>
   asDate(day).toLocaleDateString("uk-UA", { day: "numeric", month: "long", timeZone: "UTC" })
+const monthName = (day: string, month: "long" | "short") =>
+  asDate(day).toLocaleDateString("uk-UA", { month, timeZone: "UTC" }).replace(/\.$/, "")
+
+export type BarUnit = "day" | "week" | "month"
+
+const axisLabel = (day: string, unit: BarUnit) => (unit === "month" ? monthName(day, "short") : shortDate(day))
+function barLabel(day: string, unit: BarUnit): string {
+  if (unit === "day") return longDate(day)
+  if (unit === "month") return `${monthName(day, "long")} ${asDate(day).getUTCFullYear()}`
+  const end = asDate(day)
+  end.setUTCDate(end.getUTCDate() + 6)
+  return `Тиждень ${longDate(day)} – ${longDate(end.toISOString().slice(0, 10))}`
+}
+const unitShort: Record<BarUnit, string> = { day: "дн.", week: "тиж.", month: "міс." }
 
 /** A bar rectangle with its top corners rounded (radius r), sitting on y + h. */
 function topRounded(x: number, y: number, w: number, h: number, r: number): string {
@@ -41,7 +56,17 @@ function topRounded(x: number, y: number, w: number, h: number, r: number): stri
   return `M${x},${y + h}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + w - rr}Q${x + w},${y} ${x + w},${y + rr}V${y + h}Z`
 }
 
-export function BarChart({ title, series, data }: { title: string; series: Series[]; data: BarDay[] }) {
+export function BarChart({
+  title,
+  series,
+  data,
+  unit = "day",
+}: {
+  title: string
+  series: Series[]
+  data: BarDay[]
+  unit?: BarUnit
+}) {
   const [active, setActive] = useState<number | null>(null)
   // Drawn at the width it is shown at, so the axis text stays at its real size on a phone too.
   const box = useRef<HTMLDivElement>(null)
@@ -84,7 +109,7 @@ export function BarChart({ title, series, data }: { title: string; series: Serie
           viewBox={`0 0 ${W} ${H}`}
           className="block h-auto w-full"
           role="img"
-          aria-label={`${title}: усього ${totals.reduce((s, v) => s + v, 0)} за ${data.length} дн. Подробиці — у таблиці нижче.`}
+          aria-label={`${title}: усього ${totals.reduce((s, v) => s + v, 0)} за ${data.length} ${unitShort[unit]} Подробиці — у таблиці нижче.`}
           onMouseLeave={() => setActive(null)}
         >
           {ticks.map((t) => (
@@ -133,7 +158,7 @@ export function BarChart({ title, series, data }: { title: string; series: Serie
                 fontSize={11}
                 fill="#71717a"
               >
-                {shortDate(d.day)}
+                {axisLabel(d.day, unit)}
               </text>
             ) : null,
           )}
@@ -163,7 +188,7 @@ export function BarChart({ title, series, data }: { title: string; series: Serie
                 : { right: W - (PAD.left + active! * band) + 6 }
             }
           >
-            <p className="font-medium text-zinc-900">{longDate(hovered.day)}</p>
+            <p className="font-medium text-zinc-900">{barLabel(hovered.day, unit)}</p>
             {series.map((s, k) => (
               <p key={s.name} className="mt-1 flex items-center justify-between gap-4 text-zinc-600">
                 <span className="inline-flex items-center gap-1.5">

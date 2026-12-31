@@ -1,7 +1,7 @@
 // Daily figures of the Telegram channel and bot, for /admin/telegram: what the
 // posts bring to the site and the shop.
 //
-// Redis key: tg:stats:<YYYY-MM-DD>  hash  (Kyiv calendar day, kept 400 days)
+// Redis key: tg:stats:<YYYY-MM-DD>  hash  (Kyiv calendar day, kept for good: «Весь час»)
 //   visits, visits:m:<medium>, visits:c:<campaign>   people who opened a link from a post or
 //                                                    the bot (once per link and browser session)
 //   buys                                             of them, «купити» links (app/buy)
@@ -27,10 +27,10 @@
 // counter never fails the request it is counting.
 
 import { redis } from "@/lib/redis"
+import { trimEmptyStart } from "@/lib/stats-period"
 import { RUBRICS } from "@/lib/telegram-rubrics"
 
 const KEY = (day: string) => `tg:stats:${day}`
-const KEEP = 400 * 86400
 
 const kyivDay = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Kyiv" }).format(d)
 const live = () => process.env.VERCEL_ENV === "production"
@@ -60,7 +60,6 @@ export async function countTelegram(add: Record<string, number>): Promise<void> 
     const m = (await redis()).multi()
     // Float increments: revenue holds fractions.
     for (const [field, n] of entries) m.hIncrByFloat(key, field, n)
-    m.expire(key, KEEP)
     await m.exec()
   } catch (e) {
     console.error("[telegram stats]", (e as Error).message)
@@ -73,7 +72,7 @@ export async function setTelegram(values: Record<string, number>): Promise<void>
   if (entries.length === 0 || !live()) return
   try {
     const key = KEY(kyivDay(new Date()))
-    await (await redis()).multi().hSet(key, Object.fromEntries(entries.map(([k, n]) => [k, String(n)]))).expire(key, KEEP).exec()
+    await (await redis()).multi().hSet(key, Object.fromEntries(entries.map(([k, n]) => [k, String(n)]))).exec()
   } catch (e) {
     console.error("[telegram stats]", (e as Error).message)
   }
@@ -141,11 +140,22 @@ function toDay(day: string, h: Record<string, string>): TelegramDay {
   }
 }
 
-/** The last `days` days, newest first. */
-export async function readTelegramStats(days: number): Promise<TelegramDay[]> {
+/**
+ * The last `days` days, newest first. With `trimStart`, without the days
+ * before the first one holding any data (for «Весь час»).
+ */
+export async function readTelegramStats(days: number, { trimStart = false } = {}): Promise<TelegramDay[]> {
   const r = await redis()
   const now = Date.now()
   const list = Array.from({ length: days }, (_, i) => kyivDay(new Date(now - i * 86400_000)))
-  const hashes = await Promise.all(list.map((d) => r.hGetAll(KEY(d))))
-  return list.map((d, i) => toDay(d, hashes[i] as Record<string, string>))
+  const hashes = (await Promise.all(list.map((d) => r.hGetAll(KEY(d))))) as Record<string, string>[]
+  // Days counted before 31.12.2026 were written to expire after 400 days: kept for good once read.
+  await Promise.all(list.map((d, i) => (Object.keys(hashes[i]).length ? r.persist(KEY(d)) : null))).catch(() => {})
+  const filled = list.map((_, i) => Object.keys(hashes[i]).length > 0)
+  const daily = list.map((d, i) => toDay(d, hashes[i]))
+  if (!trimStart) return daily
+  return trimEmptyStart(
+    daily.map((d, i) => ({ d, filled: filled[i] })),
+    (x) => x.filled,
+  ).map((x) => x.d)
 }

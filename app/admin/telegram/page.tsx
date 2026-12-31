@@ -15,9 +15,10 @@ import { readPhotoChannel, readPhotoLog, readWaitingColors } from "@/lib/telegra
 import { readWeighings, readWeightsTopic } from "@/lib/telegram-weights"
 import { readInviteLinks } from "@/lib/telegram-invites"
 import { TelegramResults } from "@/components/admin/telegram-results"
+import { periodText, readPeriod } from "@/lib/stats-period"
 
 // The Telegram channel's daily post, for the shop's owner:
-// /admin/telegram?key=<ASSISTANT_STATS_KEY>&days=30. What the channel and the
+// /admin/telegram?key=<ASSISTANT_STATS_KEY>&days=30 (7, 30, 90, 182, 365 or all). What the channel and the
 // bot bring (visits, orders, revenue, audience; lib/telegram-stats.ts),
 // whether the bot can post, who subscribed to which rubric, what the next
 // post will say, what went out.
@@ -34,8 +35,6 @@ function Tile({ label, value, note }: { label: string; value: string; note?: str
     </div>
   )
 }
-
-const PERIODS = [7, 30, 90]
 
 export default async function TelegramAdminPage({
   searchParams,
@@ -55,14 +54,14 @@ export default async function TelegramAdminPage({
     )
   }
 
-  const days = PERIODS.includes(Number(params.days)) ? Number(params.days) : 30
+  const p = readPeriod(params.days)
   const [status, subs, queued, log, products, daily, intro] = await Promise.all([
     botStatus().catch((e: Error) => ({ error: e.message })),
     subscriberCounts(),
     queueSize(),
     readPostLog(),
     readCatalog(),
-    readTelegramStats(days),
+    readTelegramStats(p.days, { trimStart: p.all }),
     readIntro(),
   ])
   const [staff, remnantsTopic, reviewsTopic, reviewsOutage, reviews, photoChannel, photoPending, photoLog] = await Promise.all([
@@ -104,10 +103,10 @@ export default async function TelegramAdminPage({
         </p>
       </header>
 
-      <TelegramResults daily={daily} days={days} periods={PERIODS} statsKey={key} />
+      <TelegramResults daily={daily} period={p} statsKey={key} />
 
       <section className="space-y-2 rounded-2xl border border-zinc-200 bg-white p-5 text-sm leading-relaxed">
-        <h2 className="text-lg font-semibold">Хто приходить у канал із сайту, за {days} днів</h2>
+        <h2 className="text-lg font-semibold">Хто приходить у канал із сайту: {periodText(p, daily.at(-1)?.day ?? null).toLowerCase()}</h2>
         <p className="text-zinc-600">
           Кожна кнопка «Підписатися» на сайті веде в канал своїм запрошувальним посиланням: Telegram каже боту, хто
           приєднався за ним. «Відписалися» — ті з них, хто потім вийшов з каналу.
